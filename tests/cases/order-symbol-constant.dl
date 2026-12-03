@@ -1,0 +1,10 @@
+% A symbol constant in an ordering passes the check and orders by the total
+% order: every integer sorts before any symbol, bar before foo by spelling,
+% and every string after every symbol.
+q(1).
+q(bar).
+q(foo).
+q(zed).
+q("bar").
+p(X) :- q(X), X < foo.
+p(X)?

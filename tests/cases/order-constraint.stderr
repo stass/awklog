@@ -1,0 +1,2 @@
+order-constraint.dl:9:1: error: constraint violated: C=biology, Start=2024-09-02, End=2024-06-14
+order-constraint.dl:9:1: error: constraint violated: C=chemistry, Start=2025-01-13, End=tbd

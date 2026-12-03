@@ -1,4 +1,0 @@
-% Ordering comparisons need numeric operands, and a symbol constant never
-% becomes one, so it is rejected before evaluation.
-q(1).
-p(X) :- q(X), X < foo.

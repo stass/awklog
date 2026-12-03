@@ -216,11 +216,23 @@ rules in a file, and of literals in a body, does not change the result.
   variable still does.
 - **Values are typed.** `=` and `!=` compare type and value together, so the
   symbol `foo`, the string `"foo"` and the integer `42` are all different
-  from each other and from the string `"42"`. `<`, `<=`, `>` and `>=` compare
-  integers only. A symbol or string constant written in an ordering
-  comparison is rejected when the program is checked. A non-integer value
-  that reaches one through a variable is a run-time error at that
-  comparison's location, not a silent "no match".
+  from each other and from the string `"42"`.
+- **Every value is ordered.** `<`, `<=`, `>` and `>=` compare any two values
+  by one total order, the one `-s` sorts by:
+  - integers first, then symbols, then strings;
+  - integers numerically, so `9` comes before `10` and `-20` before `-3`;
+    beyond 2⁵³ they compare as the doubles they are stored as
+    (see [Numbers](#numbers));
+  - symbols by spelling and strings by contents, byte by byte as unsigned
+    bytes, a prefix before any longer value: `""` before `"a"` before `"ab"`,
+    and `"Z"` before `"a"` before any byte above 0x7f.
+
+  An ordering never fails, whatever its operands hold, so text can be
+  compared too: `released(P, D), D >= "2024-01-01"` keeps the ISO dates from
+  2024 on. Values of different types order by type alone, so `X < foo` is
+  true for every integer and `X > 0` for every symbol and string. That holds
+  for constants too: an ordering against a constant of another type is legal,
+  and is decided by type.
 - **An undefined predicate is empty.** A predicate used in a body or query but
   given no facts and no rules is treated as an empty relation, with a warning
   on standard error. This lets a program run when the file holding some of its
@@ -263,7 +275,8 @@ out as `1.2345678901234567e+19`. A leading zero is not significant, so
 
 If exact large numbers matter, as they do for 64-bit identifiers, hashes and
 timestamps in nanoseconds, write them as strings or symbols. Equality on
-those is exact, and ordering comparisons are not defined on them anyway.
+those is exact, but an ordering compares them as text, byte by byte, and not
+as numbers: `"9" > "10"`.
 
 ## Output formats
 
@@ -294,16 +307,9 @@ identical but are distinct. (text still tells them apart when a string needs
 quoting.)
 
 **`-s`** sorts each query's rows by their values, not by their printed text.
-Rows compare column by column, from the first, and values compare in this
-order:
-
-- integers first, then symbols, then strings;
-- integers numerically, so `9` comes before `10` and `-20` before `-3`;
-  beyond 2⁵³ they compare as the doubles they are stored as
-  (see [Numbers](#numbers));
-- symbols by spelling and strings by contents, byte by byte as unsigned
-  bytes, a prefix before any longer value: `""` before `"a"` before `"ab"`,
-  and `"Z"` before `"a"` before any byte above 0x7f.
+Rows compare column by column, from the first, and values compare by the
+order `<` uses (see [Every value is ordered](#semantics)), so `9` comes before
+`10` and an integer before any symbol.
 
 This is the order relic's `-s` sorts by. It is total, since no two rows of a
 result are equal, so a sorted result is the same under both engines and
@@ -370,7 +376,7 @@ already.
 | status | meaning |
 |---|---|
 | 0 | success, including a run that printed warnings without `-W` |
-| 1 | an error in the program or a query: syntax, safety, stratification, or a run-time comparison error; a violated constraint; with `-W`, also any warning |
+| 1 | an error in the program or a query: syntax, safety or stratification; a violated constraint; with `-W`, also any warning |
 | 2 | a usage error: an unknown option, format or mode, an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
 
 ## Running awklog.awk directly
@@ -398,8 +404,10 @@ value is a usage error rather than a quiet "off".
 
 Two things the wrapper does are not done without it. It runs awk with
 `LC_ALL=C`, because BWK awk and gawk `--posix` compare strings by the
-locale's collation; set `LC_ALL=C` yourself to get the byte order `-s`
-promises. And a file operand awk cannot read is reported by awk itself, in
+locale's collation. Set `LC_ALL=C` yourself: without it, an ordering on text
+can hold or fail differently (`"Z" < "a"` is false under `en_US.UTF-8`), which
+changes the derived relations and the constraints' verdicts, not only the
+order `-s` prints. And a file operand awk cannot read is reported by awk itself, in
 its own words.
 
 Diagnostics go to `/dev/stderr`. On a system without it, set `AWKLOG_STDERR`
@@ -497,8 +505,8 @@ with the file and line number each came from. All the real work happens in
 7. **Run queries** against the finished relations, in source order and then
    `-q` order. A query joins exactly like a rule, but the last step prints a
    row instead of storing a tuple. Under `-s` a query keeps its rows and
-   sorts them before printing, with a merge sort over a typed comparison,
-   since POSIX awk has no sort function.
+   sorts them before printing, with a merge sort over the same comparison
+   that `<` uses, since POSIX awk has no sort function.
 
 **Values and tuples.** Every constant is stored with a type tag: `s:foo` for
 a symbol, `q:foo` for a string, `n:42` for a number. That's why `foo`,
@@ -554,7 +562,7 @@ loop.
 
 - An interactive mode. `-q`, `-v` and repeated runs cover the same ground,
   and keeping the engine batch-only means an error always ends the run.
-- Arithmetic, aggregates (`count`, `min`, …), string ordering, floating point.
+- Arithmetic, aggregates (`count`, `min`, …), floating point.
 - Binding a variable with `=`: `=` only compares.
 - JSON output.
 

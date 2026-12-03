@@ -25,11 +25,10 @@
 #	  safe; a negated literal may also hold _, which needs no binding;
 #	- body literals in shuffled order, so a negation or a comparison is
 #	  often written before the literal that binds it;
-#	- ordering comparisons only in programs whose every constant is a
-#	  number, since elsewhere a variable may be bound to a symbol and the
-#	  program would stop on a run-time type error, which both engines
-#	  would reach alike and so prove nothing.  Mixed programs use = and !=,
-#	  which is where foo, "foo" and 42 have to stay distinct;
+#	- any of the six comparators in any program.  An ordering in a mixed
+#	  program orders values of different types, which every awk must do
+#	  alike, and = and != are where foo, "foo" and 42 have to stay
+#	  distinct;
 #	- a query or two at random, then one for each derived predicate that
 #	  no rule or query reads yet, so that awklog has no unused predicate
 #	  to warn about.
@@ -47,6 +46,9 @@ BEGIN {
 	for (i = 0; i < 8; i++)
 		rnd(2)
 
+	# Half the programs draw their constants from a few small integers,
+	# where joins match often; the others from a mixed pool of all three
+	# types.
 	numeric = rnd(2)
 	if (numeric) {
 		ndom = 3 + rnd(4)
@@ -234,7 +236,7 @@ function emit_rule(h, base_case,   lv, npos, nneg, ncmp, i, k, p, args, t,
 		stat_negations++
 	}
 
-	nops = numeric ? split("= != < <= > >=", ops, " ") : split("= !=", ops, " ")
+	nops = split("= != < <= > >=", ops, " ")
 	ncmp = (nbound > 0 && rnd(3) == 0) ? 1 + rnd(2) : 0
 	for (i = 1; i <= ncmp; i++) {
 		lit[++nlit] = bound[1 + rnd(nbound)] " " ops[1 + rnd(nops)] " " \

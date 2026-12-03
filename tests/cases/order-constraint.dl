@@ -1,0 +1,9 @@
+% A constraint orders like a rule.  Dates written as ISO strings order by
+% their bytes, which is their calendar order, so End < Start catches a course
+% that ends before it starts.  A symbol sorts before every string, so the end
+% left as tbd is caught too: it is a mistake the ordering reports rather than
+% one it fails on.
+course(algebra, "2024-09-02", "2024-12-20").
+course(biology, "2024-09-02", "2024-06-14").
+course(chemistry, "2025-01-13", tbd).
+:- course(C, Start, End), End < Start.

@@ -1,0 +1,9 @@
+% An ordering between two constants is evaluated like any other: the symbol
+% foo and the string "foo" are distinct, and the symbol sorts first.
+foo != "foo"?
+foo < "foo"?
+"foo" < foo?
+1 < foo?
+-1 < 1?
+"" >= a?
+b <= b?

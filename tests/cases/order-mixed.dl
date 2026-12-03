@@ -1,0 +1,16 @@
+% An ordering meets whatever values its variables are bound to, and orders
+% them by the total order instead of failing: the symbol foo and the strings
+% "" and "two" sort after every integer, so X > 0 holds for them, and 0 < X
+% agrees.  A query orders the same way as a rule: X < "a" holds for every
+% integer and symbol, and for "" but not "two".  The result is the same under
+% both engines, whichever binding reaches the ordering first.
+v(-1).
+v(1).
+v(foo).
+v("two").
+v("").
+big(X) :- v(X), X > 0.
+above(X) :- v(X), 0 < X.
+big(X)?
+above(X)?
+v(X), X < "a"?

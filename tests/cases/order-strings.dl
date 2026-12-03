@@ -1,0 +1,24 @@
+% Symbols order by spelling and strings by contents, bytewise as unsigned
+% bytes, a prefix before any longer value, every symbol before every string.
+% A backslash orders as the byte it is, though the store keeps it escaped,
+% and bytes above 0x7f order after every ASCII byte: the values are UTF-8 for
+% e-acute and a lone 0xff.  succ links each value to the next greater one,
+% using < alone, and the chain matches -s's order of s.
+s("ab").
+s("").
+s("b").
+s("Z").
+s("a").
+s("a\\").
+s("a]").
+s("a[").
+s("Ã©").
+s("ÿ").
+s(ab).
+s(a_b).
+s(b).
+s(a).
+between(X, Y) :- s(X), s(Y), s(Z), X < Z, Z < Y.
+succ(X, Y) :- s(X), s(Y), X < Y, not between(X, Y).
+succ(X, Y)?
+s(X)?

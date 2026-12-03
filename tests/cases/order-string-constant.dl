@@ -1,0 +1,10 @@
+% A string constant in an ordering passes the check and orders by the total
+% order: every integer and symbol sorts before any string, and "" and "a"
+% sort no later than "a" by their bytes.
+q(1).
+q(foo).
+q("").
+q("a").
+q("b").
+p(X) :- q(X), "a" >= X.
+p(X)?

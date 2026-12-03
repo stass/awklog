@@ -1,0 +1,15 @@
+% Integers order numerically, negative ones and those beyond 2^53 included.
+% succ links each value to the next greater one, using < alone, and the
+% chain matches -s's order of n.
+n(10).
+n(-9).
+n(0).
+n(-10).
+n(9).
+n(-1).
+n(100000000000000000000).
+n(-100000000000000000000).
+between(X, Y) :- n(X), n(Y), n(Z), X < Z, Z < Y.
+succ(X, Y) :- n(X), n(Y), X < Y, not between(X, Y).
+succ(X, Y)?
+n(X)?

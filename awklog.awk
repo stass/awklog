@@ -827,11 +827,6 @@ function parse_comparison(r, i, ln, col,   op) {
 	rule_lit_arity[r, i] = 2
 	rule_lit_line[r, i] = ln
 	rule_lit_col[r, i] = col
-	# Where the right operand starts, so that a type error on it points at
-	# the operand and not at the head of the whole comparison.  parse_term()
-	# consumed exactly one token, so tok_* still names it.
-	rule_lit_rhs_ln[r, i] = tok_ln
-	rule_lit_rhs_col[r, i] = tok_col
 }
 
 # Terms return through pt_kind/pt_val: 1 variable slot, 2 symbol, 3 string,
@@ -955,11 +950,9 @@ function check_rule_safety(r,   bound, i, k, kind) {
 		if (kind == 2)
 			check_bound_terms(r, i, bound,
 				"'not " predicate_label(rule_lit_pred[r, i]) "'")
-		else if (kind == 3) {
+		else if (kind == 3)
 			check_bound_terms(r, i, bound,
 				"comparison '" rule_lit_op[r, i] "'")
-			check_compare_types(r, i)
-		}
 	}
 	check_head_safety(r, bound)
 }
@@ -1005,24 +998,6 @@ function check_head_safety(r, bound,   k, s, where) {
 		die(where, "error: unsafe rule: variable '" var_display(r, s) \
 			"' in the head of " predicate_label(rule_head_pred[r]) \
 			" is not bound by a positive body literal")
-	}
-}
-
-# An ordering comparison is legal only where both operands resolve to
-# numbers.  A symbol or string constant never will, so it is rejected here
-# rather than at run time, where the same operand would abort a query midway.
-function check_compare_types(r, i,   op, k, kind) {
-	op = rule_lit_op[r, i]
-	if (op == "=" || op == "!=")
-		return
-	for (k = 1; k <= 2; k++) {
-		kind = term_kind[r, i, k]
-		if (kind != 2 && kind != 3)
-			continue
-		die(operand_where(r, i, k),
-			"error: ordering comparison '" op "' requires " \
-			"numeric operands, found " \
-			(kind == 2 ? "a symbol" : "a string literal"))
 	}
 }
 
@@ -1079,15 +1054,6 @@ function check_unused(   r, i, p, read, reported) {
 		warn(source_where(rule_line[r], rule_col[r]),
 			"predicate " predicate_label(p) " is derived but never used")
 	}
-}
-
-# Where operand k of comparison i starts.  The literal's own location is its
-# left operand; the right one was recorded separately at parse time, so that
-# a type error's caret lands on the offender.
-function operand_where(r, i, k) {
-	if (k == 1)
-		return source_where(rule_lit_line[r, i], rule_lit_col[r, i])
-	return source_where(rule_lit_rhs_ln[r, i], rule_lit_rhs_col[r, i])
 }
 
 function rule_noun(r) {
@@ -1776,11 +1742,11 @@ function source_tuple(source, p, k) {
 }
 
 # = and != compare encoded values, so foo, "foo" and 42 are three distinct
-# values.  Ordering is numeric only; a non-numeric operand here arrived
-# through a variable, which the static check cannot see, so it is a located
-# run-time error rather than a silent failure that would be
-# indistinguishable from "no such fact".
-function eval_compare(r, i,   op, a, b) {
+# values.  <, <=, > and >= order any two values by value_cmp(), the order -s
+# sorts by, so an ordering never fails: if it could, whether a run failed
+# would depend on which bindings the engine happened to reach it with, and
+# -D semi and -D naive reach it with different ones.
+function eval_compare(r, i,   op, a, b, order) {
 	a = lit_value(r, i, 1)
 	b = lit_value(r, i, 2)
 	op = rule_lit_op[r, i]
@@ -1788,27 +1754,14 @@ function eval_compare(r, i,   op, a, b) {
 		return a == b
 	if (op == "!=")
 		return a != b
-	if (substr(a, 1, 2) != "n:")
-		compare_type_error(r, i, 1, a)
-	if (substr(b, 1, 2) != "n:")
-		compare_type_error(r, i, 2, b)
-	a = substr(a, 3) + 0
-	b = substr(b, 3) + 0
+	order = value_cmp(a, b)
 	if (op == "<")
-		return a < b
+		return order < 0
 	if (op == "<=")
-		return a <= b
+		return order <= 0
 	if (op == ">")
-		return a > b
-	return a >= b
-}
-
-function compare_type_error(r, i, k, v) {
-	die(operand_where(r, i, k),
-		"error: ordering comparison '" rule_lit_op[r, i] \
-		"' requires numeric operands, found " \
-		(substr(v, 1, 1) == "s" ? "the symbol " : "the string ") \
-		format_value(v))
+		return order > 0
+	return order >= 0
 }
 
 # A literal argument as the evaluator sees it: an encoded constant, or the
@@ -1915,10 +1868,11 @@ function run_queries(   q) {
 # dump run have to suppress the lot.  Rows come out in the order the
 # evaluator reached them, which is unspecified and which the two engines
 # genuinely differ on -- so letting them into a dump would make two
-# engines that agree on the whole model look as though they disagreed.  The
-# queries still run under AWKLOG_DUMP: they cannot change a relation, but a
-# comparison against a non-numeric operand still has to fail where it would
-# fail without it.
+# engines that agree on the whole model look as though they disagreed.
+# The queries still run under AWKLOG_DUMP, so that a dump run takes the same
+# path as the run it stands for: the constraints before them still decide
+# its exit status, and the queries, printing nothing, cannot change it or a
+# relation.
 #
 # query_print() is for the blank line between blocks, row_print() for the
 # rows themselves.
@@ -2027,9 +1981,10 @@ function found_clear() {
 
 # ----------------------------------------------------------------- order ---
 #
-# -s sorts rows by their values, not by their printed text, so that 9 comes
-# before 10 and a symbol never sorts by how it happens to look.  The order is
-# relic's:
+# One total order over values, which both -s and the orderings <, <=, > and
+# >= use, through key_cmp(), so that the two cannot drift apart.  -s sorts
+# rows by their values, not by their printed text, so that 9 comes before 10
+# and a symbol never sorts by how it happens to look.  The order is relic's:
 #
 #	- across types, integers before symbols before strings;
 #	- integers numerically, beyond 2^53 included, as the doubles they are;
@@ -2045,22 +2000,15 @@ function found_clear() {
 # numbers: O(n log n) comparisons, and no recursion for a large result to
 # drive deep.
 
-# Keeps the current row, with what the sort compares worked out once rather
-# than at every comparison: each value's rank among the types, and its
-# number or its decoded text.  Decoding matters: the escapes of
-# value_escape() do not keep byte order (the SUBSEP byte, spelled \S, would
-# sort after "0").
-function found_add(r, n,   k, v, rank) {
+# Keeps the current row, with each value's rank and key worked out once
+# rather than at every comparison of the sort.
+function found_add(r, n,   k, v) {
 	found_n++
 	for (k = 1; k <= n; k++) {
 		v = bind_val[rule_head_val[r, k]]
-		rank = index("nsq", substr(v, 1, 1))
 		found_val[found_n, k] = v
-		found_rank[found_n, k] = rank
-		if (rank == 1)
-			found_key[found_n, k] = substr(v, 3) + 0
-		else
-			found_key[found_n, k] = value_decode(substr(v, 3))
+		found_rank[found_n, k] = value_rank(v)
+		found_key[found_n, k] = value_key(v)
 	}
 }
 
@@ -2097,26 +2045,60 @@ function found_sort(width,   run, lo, mid, hi, i, j, k) {
 }
 
 # Negative, zero or positive as found row a sorts before, with or after b.
-#
-# Strings compare bytewise only in the C locale: BWK awk and gawk --posix
-# compare by the locale's collation otherwise, which is why the wrapper sets
-# LC_ALL=C.  Appending "" makes a text comparison a string comparison by
-# rule, whatever awk thinks of a value that looks like a number.
-function found_cmp(a, b, width,   k, x, y) {
+function found_cmp(a, b, width,   k, order) {
 	for (k = 1; k <= width; k++) {
-		if (found_rank[a, k] != found_rank[b, k])
-			return found_rank[a, k] < found_rank[b, k] ? -1 : 1
-		x = found_key[a, k]
-		y = found_key[b, k]
-		if (found_rank[a, k] != 1) {
-			x = x ""
-			y = y ""
-		}
-		if (x < y)
-			return -1
-		if (x > y)
-			return 1
+		order = key_cmp(found_rank[a, k], found_key[a, k],
+			found_rank[b, k], found_key[b, k])
+		if (order != 0)
+			return order
 	}
+	return 0
+}
+
+# Negative, zero or positive as encoded value a sorts before, with or after b.
+# Two integers are the common case in a join, and need no rank and no decode.
+function value_cmp(a, b) {
+	if (substr(a, 1, 2) == "n:" && substr(b, 1, 2) == "n:")
+		return key_cmp(1, substr(a, 3) + 0, 1, substr(b, 3) + 0)
+	return key_cmp(value_rank(a), value_key(a), value_rank(b), value_key(b))
+}
+
+# A value's place among the types: 1 integer, 2 symbol, 3 string.
+function value_rank(v) {
+	return index("nsq", substr(v, 1, 1))
+}
+
+# What a value compares by within its type: an integer's number, or the
+# decoded text of a symbol or string.  Text compares decoded, because the
+# escapes of value_escape() do not keep byte order: its \S for a SUBSEP byte
+# would sort after "0".
+function value_key(v) {
+	if (substr(v, 1, 2) == "n:")
+		return substr(v, 3) + 0
+	return value_decode(substr(v, 3))
+}
+
+# The order itself, on ranks and keys: by type first, then integers
+# numerically and text bytewise.
+#
+# Text compares bytewise only in the C locale: BWK awk and gawk --posix
+# compare strings by the locale's collation otherwise, which would change
+# which orderings hold, and so the derived relations and the constraints'
+# verdicts, not only the order -s prints.  The wrapper sets LC_ALL=C; a
+# direct run needs it set by hand.  Appending "" makes a text comparison a
+# string comparison by rule, whatever awk thinks of a value that looks like
+# a number.
+function key_cmp(rank_a, x, rank_b, y) {
+	if (rank_a != rank_b)
+		return rank_a < rank_b ? -1 : 1
+	if (rank_a != 1) {
+		x = x ""
+		y = y ""
+	}
+	if (x < y)
+		return -1
+	if (x > y)
+		return 1
 	return 0
 }
 

@@ -1,0 +1,11 @@
+% Whether an ordering is reached must not depend on the engine.  Under -D semi
+% the plan scans r's delta first, so foo reaches X > 0; under -D naive it scans
+% the smaller t first, and foo never does.  An ordering that could fail would
+% fail under one engine only, so it cannot fail: it orders by the total order,
+% and both engines print 1.
+r0(foo).
+r0(1).
+t(1).
+r(X) :- r0(X).
+q(X) :- r(X), t(X), X > 0.
+q(X)?

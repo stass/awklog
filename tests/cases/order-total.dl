@@ -1,0 +1,17 @@
+% <, <=, > and >= order any two values, in the order -s sorts by: integers
+% before symbols before strings, integers numerically, text bytewise.  Each
+% query lists every pair its comparator holds for, so a pair missing from one
+% holds the other way: b < "a" by type, though "a" < "b" as text, and 9 < 10
+% numerically, though "10" < "9" as text.
+v(10).
+v(9).
+v(b).
+v("a").
+lt(X, Y) :- v(X), v(Y), X < Y.
+le(X, Y) :- v(X), v(Y), X <= Y.
+gt(X, Y) :- v(X), v(Y), X > Y.
+ge(X, Y) :- v(X), v(Y), X >= Y.
+lt(X, Y)?
+le(X, Y)?
+gt(X, Y)?
+ge(X, Y)?
