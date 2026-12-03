@@ -1,0 +1,18 @@
+% The total order puts every integer before every symbol and every symbol
+% before every string, so ordering a variable of a declared column against
+% a constant of another type has a fixed outcome: a warning that says
+% whether the comparison is always true or always false, with the constant
+% on either side and inside an aggregate's braces too.
+#decl age(name: symbol, years: integer).
+age(ann, 30).
+age(bob, 12).
+young(P) :- age(P, Y), Y < "18".
+old(P) :- age(P, Y), Y >= adult.
+named(P) :- age(P, _), 0 < P.
+early(P) :- age(P, _), P <= "m".
+adults(N) :- N = count { age(_, Y), Y > "18" }.
+young(P)?
+old(P)?
+named(P)?
+early(P)?
+adults(N)?

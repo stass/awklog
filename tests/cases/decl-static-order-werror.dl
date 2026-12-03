@@ -1,0 +1,6 @@
+% Under -W the warning that an ordering is always true or always false is
+% an error.
+#decl age(name: symbol, years: integer).
+age(ann, 30).
+grown(P) :- age(P, Y), Y > adult.
+grown(P)?

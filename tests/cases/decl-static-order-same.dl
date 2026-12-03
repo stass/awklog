@@ -1,0 +1,15 @@
+% An ordering against a constant of the column's own type draws nothing,
+% whatever the constant: in a plain column, in a domain-typed column, which
+% has its domain's type, and in an interval column even outside the
+% interval, which the static checks do not look at.
+#decl person(name: symbol).
+#decl age(name: person, years: 0..150).
+person(ann). person(bob).
+age(ann, 30).
+age(bob, 12).
+adult(P) :- age(P, Y), Y >= 18.
+early(P) :- age(P, _), P < bea.
+ancient(P) :- age(P, Y), 200 <= Y.
+adult(P)?
+early(P)?
+ancient(P)?

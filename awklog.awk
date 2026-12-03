@@ -3235,28 +3235,68 @@ function static_term(r, scope, where, p, k, kind, val, how, types,
 }
 
 # A constant compared by = or != with a typed variable counts as written in
-# the variable's column: = can never hold, and != always holds.
-function static_compares(r, scope, types, srcs,   i, s, c, column) {
+# the variable's column: = can never hold, and != always holds.  One of
+# another type ordered against the variable by <, <=, > or >= has a fixed
+# outcome instead, since the total order puts all of one type before all of
+# another: static_order() reports it.
+function static_compares(r, scope, types, srcs,   i, op, s, c, column,
+    where) {
 	for (i = 1; i <= rule_body_n[r]; i++) {
 		if (lit_scope[r, i] != scope || rule_lit_kind[r, i] != 3)
 			continue
-		if (rule_lit_op[r, i] != "=" && rule_lit_op[r, i] != "!=")
-			continue
+		op = rule_lit_op[r, i]
 		if (static_var_constant(r, i, 1, 2)) {
 			s = term_val[r, i, 1]
 			c = term_val[r, i, 2]
 		} else if (static_var_constant(r, i, 2, 1)) {
 			s = term_val[r, i, 2]
 			c = term_val[r, i, 1]
+			op = static_flip(op)
 		} else
 			continue
 		if (!(s in types))
 			continue
 		split(srcs[s], column, SUBSEP)
-		static_constant(r, source_where(rule_lit_line[r, i],
-			rule_lit_col[r, i]), c, column[1], column[2],
-			static_how(scope, rule_lit_op[r, i] == "="))
+		where = source_where(rule_lit_line[r, i], rule_lit_col[r, i])
+		if (op == "=" || op == "!=")
+			static_constant(r, where, c, column[1], column[2],
+				static_how(scope, op == "="))
+		else
+			static_order(where, c, op,
+				decl_column_noun(column[1], column[2]), types[s])
 	}
+}
+
+# The ordering that holds of b and a when op holds of a and b.
+function static_flip(op) {
+	if (op == "<")
+		return ">"
+	if (op == "<=")
+		return ">="
+	if (op == ">")
+		return "<"
+	if (op == ">=")
+		return "<="
+	return op
+}
+
+# "X op v", with X a variable of a column holding base and v a constant: of
+# another type, v is before or after every value X can take, so the
+# ordering is always true or always false.  Either is only a warning: always
+# true is harmless, and always false merely makes the literal never match,
+# as a constant compared by = in a group or by != already is.
+function static_order(where, v, op, column, base,   before, holds) {
+	if (substr(v, 1, 1) == base)
+		return
+	before = value_rank(v) < index("nsq", base)
+	if (op == "<" || op == "<=")
+		holds = !before
+	else
+		holds = before
+	warn(where, "the " value_noun(v) " orders " \
+		(before ? "before" : "after") " every value of " column \
+		", which holds " decl_base_noun(base) ", so the comparison is " \
+		"always " (holds ? "true" : "false"))
 }
 
 # Whether operand j of comparison i is a variable and operand k a constant.

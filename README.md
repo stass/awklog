@@ -503,6 +503,14 @@ integers, so the literal is always true`), and an error under `-W`.
 Inside an aggregate's braces such a constant, in an atom or an `=`, only
 leaves the group empty, which an aggregate accepts: a warning too (`...,
 so the group is always empty`). A
+constant of another type ordered against such a variable by `<`, `<=`, `>`
+or `>=` gives the comparison a fixed outcome, because the total order puts
+every integer before every symbol and every symbol before every string:
+`Y > old` with `Y` an integer is always false, `Y < old` always true. Either
+is a warning that says which (`the symbol old orders after every value of
+column years of age/2, which holds integers, so the comparison is always
+false`), and an error under `-W`. A domain-typed column is checked by its
+base type here, not by its domain. A
 variable that declared columns of positive atoms
 or of the head give two types is an error too (`variable 'S' can never match:
 column state of status/2 holds symbols, column level of priority/2 holds
@@ -510,7 +518,8 @@ integers`). Only declared columns give a type: an expression, an assignment
 or an aggregate never does. Inside an aggregate's braces, a shared variable
 keeps the type the rest of the body gives it, but the group's own atom never
 types one, since an aggregate succeeds on an empty group too. An interval
-is not checked here: a constant outside it simply never matches.
+is not checked here: a constant outside it simply never matches, and an
+ordering against one draws no warning.
 
 **At its check point**, each row of a relation with domain-typed columns is
 looked up in its domains, and each multiplicity clause counts the rows of
@@ -915,7 +924,9 @@ or change the exit status. The warnings are:
 - an undefined predicate ([Semantics](#semantics));
 - a derived predicate nothing reads ([Semantics](#semantics));
 - under `-T`, a stated predicate nothing reads ([Semantics](#semantics));
-- a literal a declaration makes always true ([The language](#the-language)).
+- a literal a declaration makes always true ([The language](#the-language));
+- an ordering a declaration makes always true or always false
+  ([The language](#the-language)).
 
 **`-W`** treats warnings as errors. Each is reported with `error:` in place
 of `warning:` and the same text, and, like any error, the first one stops the

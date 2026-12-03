@@ -1,0 +1,5 @@
+decl-static-order.dl:9:24: warning: the string "18" orders after every value of column years of age/2, which holds integers, so the comparison is always true
+decl-static-order.dl:10:22: warning: the symbol adult orders after every value of column years of age/2, which holds integers, so the comparison is always false
+decl-static-order.dl:11:24: warning: the integer 0 orders before every value of column name of age/2, which holds symbols, so the comparison is always true
+decl-static-order.dl:12:24: warning: the string "m" orders after every value of column name of age/2, which holds symbols, so the comparison is always true
+decl-static-order.dl:13:37: warning: the string "18" orders after every value of column years of age/2, which holds integers, so the comparison is always false
