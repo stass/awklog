@@ -1167,6 +1167,7 @@ function stratify(   p, q, s, changed) {
 	for (p = 1; p <= pred_n; p++)
 		if ((p, p) in path)
 			pred_recursive[p] = 1
+	stratum_rule_list()
 }
 
 # Transitive closure in place, over a P x P edge set (Warshall).
@@ -1221,20 +1222,31 @@ function evaluate(   s) {
 # the lower strata while this one runs: no rule evaluated here can
 # insert into a relation belonging anywhere else, so a negated predicate is
 # already complete by the time the stratum negating it is reached.
-function stratum_rule(r, s) {
-	return !rule_is_fact[r] && !rule_is_query[r] &&
-		stratum[rule_head_pred[r]] == s
+#
+# The rules of each stratum, in program order, as
+# stratum_rule[s, 1..stratum_rule_count[s]], so that each round walks its own
+# stratum instead of testing every statement of the program.  Every count is
+# set, even for a stratum with no rules (one holding only facts), so that the
+# loops reading it never create an entry.
+function stratum_rule_list(   r, s) {
+	for (s = 0; s <= max_stratum; s++)
+		stratum_rule_count[s] = 0
+	for (r = 1; r <= rule_n; r++) {
+		if (rule_is_fact[r] || rule_is_query[r])
+			continue
+		s = stratum[rule_head_pred[r]]
+		stratum_rule[s, ++stratum_rule_count[s]] = r
+	}
 }
 
 # Re-run the lot until a pass adds nothing.  delta_active stays 0 for the
 # whole run, so emit_head records nothing.
-function eval_naive(s,   r) {
+function eval_naive(s,   j) {
 	do {
 		eval_added = 0
 		stat_iterations++
-		for (r = 1; r <= rule_n; r++)
-			if (stratum_rule(r, s))
-				eval_rule(r, 0)
+		for (j = 1; j <= stratum_rule_count[s]; j++)
+			eval_rule(stratum_rule[s, j], 0)
 	} while (eval_added)
 }
 
@@ -1250,12 +1262,11 @@ function eval_naive(s,   r) {
 #
 # stat_iterations counts passes over the stratum's rules, seed pass included,
 # so that the two engines' counts mean the same thing when -v compares them.
-function eval_semi(s,   r, i) {
+function eval_semi(s,   r, i, j) {
 	delta_active = 0
 	stat_iterations++
-	for (r = 1; r <= rule_n; r++)
-		if (stratum_rule(r, s))
-			eval_rule(r, 0)
+	for (j = 1; j <= stratum_rule_count[s]; j++)
+		eval_rule(stratum_rule[s, j], 0)
 	# A stratum that reads nothing it derives is at its fixpoint after that
 	# one pass, so it never enters the delta loop at all.
 	if (delta_scanned(s) == 0)
@@ -1264,9 +1275,8 @@ function eval_semi(s,   r, i) {
 	delta_active = 1
 	while (delta_pending > 0) {
 		stat_iterations++
-		for (r = 1; r <= rule_n; r++) {
-			if (!stratum_rule(r, s))
-				continue
+		for (j = 1; j <= stratum_rule_count[s]; j++) {
+			r = stratum_rule[s, j]
 			i = 0
 			while ((i = delta_next_pos(r, s, i)) > 0)
 				eval_rule(r, i)
@@ -1281,12 +1291,11 @@ function eval_semi(s,   r, i) {
 # from a lower stratum, or a fact-only predicate that happens to sit in this
 # one -- cannot change while the stratum runs, so its delta would be scanned
 # by nobody and would only buy an empty extra round.
-function delta_scanned(s,   r, i, p, n) {
+function delta_scanned(s,   r, i, p, n, j) {
 	array_clear(delta_scan)
 	n = 0
-	for (r = 1; r <= rule_n; r++) {
-		if (!stratum_rule(r, s))
-			continue
+	for (j = 1; j <= stratum_rule_count[s]; j++) {
+		r = stratum_rule[s, j]
 		i = 0
 		while ((i = delta_next_pos(r, s, i)) > 0) {
 			p = rule_lit_pred[r, i]
