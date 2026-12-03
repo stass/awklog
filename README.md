@@ -460,11 +460,14 @@ with the file and line number each came from. All the real work happens in
    one that is derived but never read.
 4. **Stratify.** Build the predicate dependency graph (an edge from each rule
    head to each body predicate, marked positive or negative) and take its
-   transitive closure. A negative edge whose target leads back to its source
-   is recursion through negation, and the program is rejected. Otherwise a
-   simple relaxation gives each predicate the lowest stratum such that it sits
-   at or above what it uses and strictly above what it negates. The graph is
-   small, so plain O(P³) loops do this without any SCC algorithm.
+   transitive closure, by a depth-first walk from each predicate. A negative
+   edge whose target leads back to its source is recursion through negation,
+   and the program is rejected. Otherwise a simple relaxation over the list of
+   edges gives each predicate the lowest stratum such that it sits at or above
+   what it uses and strictly above what it negates. The closure costs one
+   walk of the reachable graph per predicate, and the check and each
+   relaxation pass one test per edge, rather than a test for every pair of
+   predicates; none needs an SCC algorithm.
 5. **Evaluate** one stratum at a time, lowest first. Lower strata are
    complete and never change while a higher one runs, which is what makes
    `not` well defined.

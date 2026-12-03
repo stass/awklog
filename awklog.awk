@@ -1090,9 +1090,16 @@ function var_display(r, s) {
 # ------------------------------------------------- dependencies and strata ---
 
 # One edge per head/body-literal pair, positive or negative.  Facts have no
-# body and a query has no head, so neither contributes.  path[] starts as the
-# union of the two edge sets; stratify() closes it.
+# body and a query has no head, so neither contributes.  Every edge goes on
+# the list dep_edge_p/q/neg[1..dep_edge_n] that stratify() walks; a repeated
+# pair only costs one more test per pass, so the list is not deduplicated.
+# path[] holds each distinct pair whatever its sign, and the first time a
+# pair enters it, q also goes on p's adjacency list dep_adj[p, 1..
+# dep_adj_n[p]], which closure() follows to close path[].
 function build_deps(   r, i, p, q, kind) {
+	for (p = 1; p <= pred_n; p++)
+		dep_adj_n[p] = 0
+	dep_edge_n = 0
 	for (r = 1; r <= rule_n; r++) {
 		if (rule_is_fact[r] || rule_is_query[r])
 			continue
@@ -1102,11 +1109,15 @@ function build_deps(   r, i, p, q, kind) {
 			if (kind == 3)
 				continue
 			q = rule_lit_pred[r, i]
+			dep_edge_n++
+			dep_edge_p[dep_edge_n] = p
+			dep_edge_q[dep_edge_n] = q
+			dep_edge_neg[dep_edge_n] = (kind == 2)
+			if ((p, q) in path)
+				continue
 			path[p, q] = 1
-			if (kind == 1)
-				dep_pos[p, q] = 1
-			else
-				dep_neg[p, q] = 1
+			dep_adj_n[p]++
+			dep_adj[p, dep_adj_n[p]] = q
 		}
 	}
 }
@@ -1121,34 +1132,45 @@ function build_deps(   r, i, p, q, kind) {
 #
 # With that ruled out, a simple relaxation converges: raise stratum[p] until
 # every positive edge satisfies stratum[p] >= stratum[q] and every negative
-# one stratum[p] > stratum[q].  That yields the minimal strata, in O(P^3)
-# worst case, which is fine for the number of predicates a program has and
-# needs no SCC machinery.
-function stratify(   p, q, s, changed) {
+# one stratum[p] > stratum[q].  That yields the minimal strata, and needs no
+# SCC machinery.
+#
+# Both the check and the relaxation walk the list of edges, one test per edge
+# per pass, rather than every pair of predicates: a generated program with a
+# few hundred predicates would otherwise spend seconds on P^2 tests per pass
+# and P^3 for the closure before reading any data.  The relaxation reaches
+# the same minimal strata whatever the order of the edges.
+function stratify(   p, q, s, e, bad, changed) {
 	build_deps()
-	closure(path)
-	for (p = 1; p <= pred_n; p++)
-		for (q = 1; q <= pred_n; q++)
-			if (((p, q) in dep_neg) && ((q, p) in path))
-				die(pred_where(p), "error: program contains " \
-					"recursion through negation: " predicate_label(p))
+	closure()
+	bad = 0
+	for (e = 1; e <= dep_edge_n; e++) {
+		p = dep_edge_p[e]
+		q = dep_edge_q[e]
+		if (dep_edge_neg[e] && ((q, p) in path) && (bad == 0 || p < bad))
+			bad = p
+	}
+	if (bad)
+		die(pred_where(bad), "error: program contains " \
+			"recursion through negation: " predicate_label(bad))
 	for (p = 1; p <= pred_n; p++)
 		stratum[p] = 0
 	changed = 1
 	while (changed) {
 		changed = 0
-		for (p = 1; p <= pred_n; p++)
-			for (q = 1; q <= pred_n; q++) {
-				s = stratum[p]
-				if ((p, q) in dep_pos && s < stratum[q])
-					s = stratum[q]
-				if ((p, q) in dep_neg && s <= stratum[q])
-					s = stratum[q] + 1
-				if (s == stratum[p])
-					continue
-				stratum[p] = s
-				changed = 1
-			}
+		for (e = 1; e <= dep_edge_n; e++) {
+			p = dep_edge_p[e]
+			q = dep_edge_q[e]
+			s = stratum[p]
+			if (!dep_edge_neg[e] && s < stratum[q])
+				s = stratum[q]
+			if (dep_edge_neg[e] && s <= stratum[q])
+				s = stratum[q] + 1
+			if (s == stratum[p])
+				continue
+			stratum[p] = s
+			changed = 1
+		}
 	}
 	max_stratum = 0
 	for (p = 1; p <= pred_n; p++)
@@ -1170,16 +1192,27 @@ function stratify(   p, q, s, changed) {
 	stratum_rule_list()
 }
 
-# Transitive closure in place, over a P x P edge set (Warshall).
-function closure(edge,   k, p, q) {
-	for (k = 1; k <= pred_n; k++)
-		for (p = 1; p <= pred_n; p++) {
-			if (!((p, k) in edge))
+# Transitive closure of path[] in place.  A depth-first walk from each
+# predicate over the adjacency lists sets path[p, q] for every q that p
+# reaches over one edge or more, so path[p, p] only when p is on a cycle.
+# Each walk costs what is reachable from p, not P^2 pair tests per
+# predicate as Warshall's algorithm would.
+function closure(   p, q, j, seen, stack, sp) {
+	for (p = 1; p <= pred_n; p++) {
+		array_clear(seen)
+		sp = 0
+		for (j = 1; j <= dep_adj_n[p]; j++)
+			stack[++sp] = dep_adj[p, j]
+		while (sp > 0) {
+			q = stack[sp--]
+			if (q in seen)
 				continue
-			for (q = 1; q <= pred_n; q++)
-				if ((k, q) in edge)
-					edge[p, q] = 1
+			seen[q] = 1
+			path[p, q] = 1
+			for (j = 1; j <= dep_adj_n[q]; j++)
+				stack[++sp] = dep_adj[q, j]
 		}
+	}
 }
 
 # Where a predicate is defined, so that a stratification error can point into
