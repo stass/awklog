@@ -1,0 +1,6 @@
+% diag-escape-file.file runs this program under a name holding ESC [7m,
+% which a terminal would take as "reverse video".  The diagnostic quotes the
+% name, and the byte reaches standard error as \x1b.
+edge(a, b).
+:- edge(X, X).
+:- edge(a, b).

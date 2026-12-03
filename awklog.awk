@@ -51,7 +51,7 @@ END {
 
 # ---------------------------------------------------------------- options ---
 
-function init() {
+function init(   code) {
 	# Belt and braces only: POSIX converts an integral value with %d and
 	# consults CONVFMT just for the rest, and the language has no
 	# non-integral values to reach it.  Numbers that go into tuple keys are
@@ -70,9 +70,25 @@ function init() {
 
 	STDERR = opt_str(awklog_stderr, "AWKLOG_STDERR", "/dev/stderr")
 
+	# The bytes stderr_line() writes as they are.  Built before the locale
+	# check, which reports through stderr_line(): %c of an ASCII code is
+	# that byte under any locale, and index() finds a byte without
+	# collating it.
+	PRINTABLE = ""
+	for (code = 32; code < 127; code++)
+		PRINTABLE = PRINTABLE sprintf("%c", code)
+
 	if (!locale_like_c())
 		usage_error("the locale changes how awk counts, orders or " \
 			"prints; run with LC_ALL=C")
+
+	# How stderr_line() spells every other byte, built once the locale is
+	# known to keep to bytes, so that %c of a code above 127 is one byte.
+	# NUL has no entry, as sprintf("%c", 0) does not produce it on every
+	# awk; the sink spells a byte missing here as \x00.
+	for (code = 1; code < 256; code++)
+		if (code < 32 || code > 126)
+			BYTE_HEX[sprintf("%c", code)] = sprintf("\\x%02x", code)
 
 	opt_query = opt_str(awklog_query, "AWKLOG_QUERY", "")
 	opt_format = opt_str(awklog_format, "AWKLOG_FORMAT", "text")
@@ -187,6 +203,28 @@ function opt_flag(v, name,   s) {
 
 # ------------------------------------------------------------ diagnostics ---
 
+# Every line for standard error goes through here.  Messages quote file
+# names, queries, values and unexpected bytes as they are, and a terminal
+# acts on the control sequences and format characters those may hold, so
+# each byte outside printable ASCII is written as \xHH and the line is
+# printable by construction.  That makes it safe to display, not
+# reversible: a backslash is written as it is, so "\x1b" in a name reads the
+# same as an ESC byte.  Plain runs are written whole, so a long line costs
+# linear time.
+function stderr_line(text,   i, start, c, hex) {
+	start = 1
+	for (i = 1; (c = substr(text, i, 1)) != ""; i++) {
+		if (index(PRINTABLE, c))
+			continue
+		hex = "\\x00"
+		if (c in BYTE_HEX)
+			hex = BYTE_HEX[c]
+		printf "%s%s", substr(text, start, i - start), hex > STDERR
+		start = i + 1
+	}
+	printf "%s\n", substr(text, start) > STDERR
+}
+
 # Messages carry their own classification ("syntax error: ...", "error:
 # unsafe rule: ...") so that a located diagnostic reads
 #
@@ -196,9 +234,9 @@ function opt_flag(v, name,   s) {
 # covers the one caller in BEGIN, where exit would otherwise fall into END.
 function die(where, msg) {
 	if (where != "")
-		print where ": " msg > STDERR
+		stderr_line(where ": " msg)
 	else
-		print "awklog: " msg > STDERR
+		stderr_line("awklog: " msg)
 	close(STDERR)
 	exit_code = 1
 	dying = 1
@@ -206,7 +244,7 @@ function die(where, msg) {
 }
 
 function usage_error(msg) {
-	print "awklog: " msg > STDERR
+	stderr_line("awklog: " msg)
 	close(STDERR)
 	exit_code = 2
 	dying = 1
@@ -220,13 +258,13 @@ function warn(where, msg) {
 	if (opt_werror)
 		die(where, "error: " msg)
 	if (where != "")
-		print where ": warning: " msg > STDERR
+		stderr_line(where ": warning: " msg)
 	else
-		print "awklog: warning: " msg > STDERR
+		stderr_line("awklog: warning: " msg)
 }
 
 function note(msg) {
-	print "awklog: " msg > STDERR
+	stderr_line("awklog: " msg)
 }
 
 # How a token is named in a diagnostic.
@@ -1848,7 +1886,7 @@ function constraint_check(r,   where, width, rows, i, k, line) {
 	where = source_where(rule_line[r], rule_col[r])
 	if (query_ground) {
 		if (query_rows > 0)
-			print where ": error: constraint violated" > STDERR
+			stderr_line(where ": error: constraint violated")
 		return query_rows > 0
 	}
 	width = rule_head_arity[r]
@@ -1859,7 +1897,7 @@ function constraint_check(r,   where, width, rows, i, k, line) {
 			line = line (k > 1 ? ", " : "") \
 				rule_var_name[r, rule_head_val[r, k]] "=" \
 				format_value(found_val[found_order[i], k])
-		print line > STDERR
+		stderr_line(line)
 	}
 	rows = found_n
 	found_clear()

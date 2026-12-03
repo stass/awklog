@@ -1,0 +1,4 @@
+% getopts runs silent, so the wrapper names an option given without its
+% value itself.  The program comes on standard input, so that -q is the last
+% argument.
+p(a).

@@ -1,0 +1,4 @@
+% A file operand the wrapper refuses is quoted with each byte outside
+% printable ASCII as "?": an OSC sequence that would retitle a terminal
+% window, and U+202E.
+p(a).

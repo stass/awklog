@@ -1,0 +1,4 @@
+% Printable ASCII passes through the stderr sink unchanged, backslash and
+% tilde included: only the text format's own quoting shows in the value.
+sign("!#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ \"q\"").
+:- sign(X).

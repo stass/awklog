@@ -1,0 +1,4 @@
+% A byte the lexer does not expect is quoted through the same sink, so the
+% ESC that starts the next line reaches standard error as \x1b.
+p(a).
+[31mq(b).

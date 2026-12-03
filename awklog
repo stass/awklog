@@ -35,6 +35,22 @@ Environment:
 USAGE
 }
 
+# Every byte the wrapper writes to standard error passes through here.  Its
+# messages quote option values and file names, which may hold any byte, and
+# a terminal acts on the control sequences and format characters those may
+# hold, so each byte outside printable ASCII, newline aside, becomes "?".
+to_stderr() {
+	LC_ALL=C tr -c '\n -~' '[?*]' >&2
+}
+
+# One message line, named for the program as awklog.awk names its own.  A
+# newline in a quoted name would start a line that reads like a diagnostic
+# of its own, so it becomes "?" too.
+complain() {
+	complaint=$(printf '%s' "$prog: $1" | LC_ALL=C tr '\n' '?')
+	printf '%s\n' "$complaint" | to_stderr
+}
+
 check=
 mode=
 format=
@@ -46,7 +62,9 @@ werror=
 query=
 queries=0
 
-while getopts cD:F:hInq:svW opt; do
+# getopts runs silent (the leading ":"), so that the shell does not report an
+# unknown option byte raw; the wrapper names it through to_stderr instead.
+while getopts :cD:F:hInq:svW opt; do
 	case $opt in
 	c)	check=1 ;;
 	D)	mode=$OPTARG ;;
@@ -64,19 +82,24 @@ $OPTARG"
 	s)	sort=1 ;;
 	v)	verbose=$((verbose + 1)) ;;
 	W)	werror=1 ;;
-	*)	usage >&2; exit 2 ;;
+	:)	complain "option -$OPTARG needs a value"
+		usage | to_stderr
+		exit 2 ;;
+	*)	complain "unknown option -$OPTARG"
+		usage | to_stderr
+		exit 2 ;;
 	esac
 done
 shift $((OPTIND - 1))
 
 case ${mode:-semi} in
 naive|semi)	;;
-*)	echo "$prog: unknown evaluation mode: $mode" >&2; exit 2 ;;
+*)	complain "unknown evaluation mode: $mode"; exit 2 ;;
 esac
 
 case ${format:-text} in
 text|csv|tsv)	;;
-*)	echo "$prog: unknown output format: $format" >&2; exit 2 ;;
+*)	complain "unknown output format: $format"; exit 2 ;;
 esac
 
 # Locate the interpreter: explicit override, then a copy next to this script
@@ -95,7 +118,7 @@ else
 	fi
 fi
 if [ ! -f "$interp" ]; then
-	echo "$prog: cannot find awklog.awk (tried $interp)" >&2
+	complain "cannot find awklog.awk (tried $interp)"
 	exit 2
 fi
 
@@ -111,11 +134,11 @@ operands=$#
 for file in "$@"; do
 	if [ "$file" != - ]; then
 		if [ -d "$file" ]; then
-			echo "$prog: $file: is a directory" >&2
+			complain "$file: is a directory"
 			exit 2
 		fi
 		if [ ! -r "$file" ]; then
-			echo "$prog: $file: cannot open" >&2
+			complain "$file: cannot open"
 			exit 2
 		fi
 	fi

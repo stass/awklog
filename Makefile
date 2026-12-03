@@ -50,6 +50,8 @@ uninstall:
 # Portability gate: shell syntax, awk parse, and a grep for constructs outside
 # POSIX awk (comment lines are blanked first).  awklog.awk refuses to start
 # where awk does not compare bytewise, so its parse check runs under LC_ALL=C.
+# Last, tests/lint-stderr.awk checks that each runtime file writes standard
+# error through its one sink.
 lint:
 	@sh -n awklog && echo "awklog: sh syntax ok"
 	@for f in tests/run.sh tests/fuzz.sh tests/awks.sh; do \
@@ -61,6 +63,8 @@ lint:
 		if grep -n -E 'asorti?\(|gensub\(|PROCINFO|@namespace|typeof\(|switch *\(|length\([A-Za-z_][A-Za-z_0-9]*\)|\\s'; then \
 			echo "lint: forbidden construct above in $$f" >&2; exit 1; \
 		else echo "$$f: no forbidden constructs"; fi || exit 1; done
+	@awk -f tests/lint-stderr.awk awklog.awk awklog && \
+		echo "awklog.awk, awklog: standard error has one writer each"
 
 count:
 	@awk 'END { print NR " lines in awklog.awk" }' awklog.awk

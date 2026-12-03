@@ -1,0 +1,4 @@
+% The wrapper names an output format it does not know, and shows each byte
+% of it outside printable ASCII -- here ESC and the two bytes of an e-acute
+% -- as "?".
+p(a).

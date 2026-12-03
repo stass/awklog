@@ -1,0 +1,3 @@
+% getopts runs silent, so that an unknown option byte, here ESC, is named by
+% the wrapper, as "?", and not echoed raw by the shell.
+p(a).

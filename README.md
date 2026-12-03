@@ -337,6 +337,29 @@ The first error stops the run; there is no error recovery. A violated
 constraint is the one exception, below. Usage errors carry no location:
 `awklog: unknown output format: json`, `awklog: notes.dl: cannot open`.
 
+Every message awklog writes to standard error is printable ASCII. A
+message quotes file names, queries, values and stray bytes as they are, and
+a terminal acts on the control sequences and invisible format characters
+those may hold, so `awklog.awk` writes each byte outside 0x20 to 0x7e --
+every control byte, DEL, and every byte from 0x80 up, which takes in each
+byte of a non-ASCII UTF-8 character -- as `\xHH` in lowercase hex. A file
+name or a string value holding `é` shows as `\xc3\xa9`. The wrapper's own
+messages, which quote option values and file names, show each such byte,
+newline included, as `?`:
+
+```text
+notes\x1b[7m.dl:6:1: error: constraint violated: X=caf\xc3\xa9
+awklog: unknown output format: ?[31m
+```
+
+The escaping makes a message safe to display, not reversible: a name that
+holds the four characters `\x1b` reads the same as one that holds an ESC
+byte. Standard output is not escaped: query results are written as the
+[output formats](#output-formats) describe, UTF-8 and all. Nor is a
+message from awk itself: run directly, without the wrapper, `awklog.awk`
+leaves a file operand awk cannot open for awk to report (see
+[Running awklog.awk directly](#running-awklogawk-directly)).
+
 Warnings say `warning:` where errors say `error:`. They do not stop the run
 or change the exit status. The warnings are:
 
@@ -418,7 +441,7 @@ before it reads anything, and if that awk does any of this it stops with
 LC_ALL=C` and status 2. An awk that behaves as in the C locale anyway, as
 mawk does under any UTF-8 locale, runs as usual. That is why the commands
 above set `LC_ALL=C`. And a file operand awk cannot read is reported by awk
-itself, in its own words.
+itself, in its own words and with the name unescaped.
 
 Diagnostics go to `/dev/stderr`. On a system without it, set `AWKLOG_STDERR`
 (or `-v awklog_stderr=`) to another file.

@@ -1,0 +1,3 @@
+% Run directly, awk -v turns \033 into ESC, and the usage error that quotes
+% the value shows it as \x1b.
+p(a).

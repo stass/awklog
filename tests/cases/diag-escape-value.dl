@@ -1,0 +1,8 @@
+% A value quoted by a diagnostic keeps its bytes, and standard error shows
+% each one outside printable ASCII as \xHH: ESC (a terminal sequence), the
+% UTF-8 bytes of an e-acute, and U+202E, which would show the rest of the
+% line reversed.
+name("[2Jclear").
+name("café").
+name("‮evil").
+:- name(X).

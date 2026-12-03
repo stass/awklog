@@ -1,0 +1,4 @@
+% diag-escape-newline.file names a directory holding a newline and an OSC
+% sequence.  The wrapper refuses it on one line, each of those bytes shown
+% as "?", so the name cannot forge a second diagnostic line.
+p(a).

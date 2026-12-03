@@ -14,12 +14,25 @@
 #	NAME.env	environment assignments for every run, one line,
 #			such as LC_ALL=en_US.UTF-8; a case whose NAME.env
 #			names a locale that is not installed is skipped
+#	NAME.file	the name the program runs under, one line, in
+#			which printf %b escapes such as \0033 spell bytes
+#			a committed file name should not hold: a copy of
+#			NAME.dl under that name, in a scratch directory
+#			stripped from stderr like the case directory.
+#			A name ending in "/" is made an empty directory
+#			instead, for an operand the wrapper refuses.  The
+#			name is the output of a command substitution, so
+#			trailing newlines are dropped, a \c ends it early,
+#			and it holds no other "/"
+#	NAME.stdin	present to give the program on standard input
+#			rather than as an operand
 #	NAME.awks	the awk commands, one per line, that run the case
 #			(default: every awk found), for a result that
 #			only some awks are known to give
 #	NAME.nodump	present when the case legitimately dumps no relations
 #	NAME.nodiff	present to skip the differential run: NAME.args ends
 #			in an operand, which the -D it appends cannot follow,
+#			or in an option that would take that -D as its value,
 #			or the case fails on a query row, which the dump
 #			never prints, so its exit status would differ there
 #	NAME.out	expected stdout, byte-exact	(default: empty)
@@ -80,6 +93,7 @@ me=run.sh	# named in awks.sh's diagnostics
 
 tmp=${TMPDIR:-/tmp}/awklog-test.$$
 mkdir -p "$tmp" || exit 2
+named=$tmp/named	# name_case's directory
 trap 'rm -rf "$tmp"' 0
 trap 'rm -rf "$tmp"; exit 1' 1 2 3 13 15
 
@@ -115,14 +129,15 @@ check_err() {
 }
 
 # invoke NAME AWKCMD MODE WHEN [scan] -- run one case under the caller's
-# redirections, with the case's arguments in $args.  WHEN says where the
-# engine is chosen: "first" puts it before those arguments, so that a case may
-# pin its own, and "last" after them, so that it wins.  A direct case chooses
+# redirections, with the case's arguments in $args and the program operand
+# in $program (see name_case).  WHEN says where the engine is chosen: "first"
+# puts it before those arguments, so that a case may pin its own, and "last"
+# after them, so that it wins.  A direct case chooses
 # it with -v, the one channel awk -f leaves it.  "scan" turns the join indexes
 # off, as -I does, always before the case's arguments, so that a case that
 # sets the switch itself keeps its own value.  stdin is /dev/null so that a
 # case cannot reach the harness's own, whatever the program under test decides
-# to read.
+# to read, unless NAME.stdin gives the program there.
 #
 # Globbing is off while $args and $inv_env are split: a query such as
 # edge(X,Y)? is also a pattern, and a file in the caller's directory that
@@ -137,17 +152,23 @@ invoke() {
 	fi
 	inv_env=
 	[ -f "$1.env" ] && inv_env=$(cat "$1.env")
+	inv_operand=$program
+	inv_input=/dev/null
+	if [ -f "$1.stdin" ]; then
+		inv_operand=
+		inv_input=$program
+	fi
 	set -f
 	if [ -f "$1.direct" ] && [ "$4" = first ]; then
 		env $inv_env $2 $inv_direct_scan -v awklog_mode="$3" $args \
-			-f "$AWKLOG_AWK" "$1.dl" < /dev/null
+			-f "$AWKLOG_AWK" ${inv_operand:+"$inv_operand"} < "$inv_input"
 	elif [ -f "$1.direct" ]; then
 		env $inv_env $2 $inv_direct_scan $args -v awklog_mode="$3" \
-			-f "$AWKLOG_AWK" "$1.dl" < /dev/null
+			-f "$AWKLOG_AWK" ${inv_operand:+"$inv_operand"} < "$inv_input"
 	elif [ "$4" = first ]; then
-		env $inv_env "$AWKLOG" $inv_scan -D "$3" $args "$1.dl" < /dev/null
+		env $inv_env "$AWKLOG" $inv_scan -D "$3" $args ${inv_operand:+"$inv_operand"} < "$inv_input"
 	else
-		env $inv_env "$AWKLOG" $inv_scan $args -D "$3" "$1.dl" < /dev/null
+		env $inv_env "$AWKLOG" $inv_scan $args -D "$3" ${inv_operand:+"$inv_operand"} < "$inv_input"
 	fi
 	invoke_status=$?
 	set +f
@@ -204,13 +225,44 @@ outcome_matches() {
 	fi
 
 	# The harness names every program by its absolute path, which no
-	# expected file can spell, so the directory is stripped first.  It is
-	# matched as a fixed string, since a path may hold regex characters.
+	# expected file can spell, so the directory -- the case directory or
+	# name_case's -- is stripped first.  It is matched as a fixed string,
+	# since a path may hold regex characters, and in the two spellings
+	# stderr gives a byte outside printable ASCII as well as raw: \xHH
+	# from awklog.awk and "?" from the wrapper.
 	if [ -f "$1.stderr" ]; then
-		dir="$cases/" awk '{
-			dir = ENVIRON["dir"]
+		cases_dir="$cases/" named_dir="$named/" awk '
+		BEGIN {
+			for (code = 32; code < 127; code++)
+				printable = printable sprintf("%c", code)
+			for (code = 1; code < 256; code++)
+				hex[sprintf("%c", code)] = sprintf("\\x%02x", code)
+		}
+		function spell(dir, wrapper,   i, c, out) {
+			out = ""
+			for (i = 1; i <= length(dir); i++) {
+				c = substr(dir, i, 1)
+				if (index(printable, c))
+					out = out c
+				else if (wrapper)
+					out = out "?"
+				else
+					out = out hex[c]
+			}
+			return out
+		}
+		function strip(dir,   i) {
 			while ((i = index($0, dir)) > 0)
 				$0 = substr($0, 1, i - 1) substr($0, i + length(dir))
+		}
+		function strip_all(dir) {
+			strip(dir)
+			strip(spell(dir, 0))
+			strip(spell(dir, 1))
+		}
+		{
+			strip_all(ENVIRON["cases_dir"])
+			strip_all(ENVIRON["named_dir"])
 			print
 		}' "$tmp/err.cmp" > "$tmp/err.rel"
 		if ! diff -u "$want_stderr" "$tmp/err.rel" > "$tmp/why" 2>&1; then
@@ -419,6 +471,24 @@ runs_under() {
 	grep -Fqx "$2" "$1.awks"
 }
 
+# name_case DL -- set $program, the file a case's runs read: DL itself, or
+# for a case with NAME.file a copy under the name that file spells, made once
+# before any of the case's runs.
+name_case() {
+	program=$1
+	name_file=${1%.dl}.file
+	[ -f "$name_file" ] || return 0
+	rm -rf "$named"
+	program=$named/$(printf '%b' "$(cat "$name_file")")
+	case $program in
+	*/)	mkdir "$named" && mkdir "$program" ;;
+	*)	mkdir "$named" && cp "$1" "$program" ;;
+	esac || {
+		echo "run.sh: cannot make the name $name_file spells" >&2
+		exit 2
+	}
+}
+
 # Selected names, or every case.
 if [ "$#" -gt 0 ]; then
 	list=
@@ -443,6 +513,7 @@ while IFS= read -r dl; do
 		skipped=$((skipped + 1))
 		continue
 	fi
+	name_case "$dl"
 	for mode in semi naive scan; do
 		while IFS= read -r awkcmd; do
 			[ -z "$awkcmd" ] && continue

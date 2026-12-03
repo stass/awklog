@@ -1,0 +1,1 @@
+diag-escape-byte.dl:4:1: syntax error: unexpected character '\x1b'
