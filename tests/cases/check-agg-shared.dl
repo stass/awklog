@@ -1,0 +1,5 @@
+% A variable shared with the body must be bound outside the braces before
+% the aggregate can run: here X is only compared there.
+pay(ann, 3).
+n(N) :- N = count { pay(_, X) }, X > 1.
+n(N)?

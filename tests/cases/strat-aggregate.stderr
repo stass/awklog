@@ -1,0 +1,1 @@
+strat-aggregate.dl:5:1: error: program contains recursion through an aggregate: deg/2

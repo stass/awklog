@@ -1,7 +1,8 @@
 # awklog
 
-awklog is Datalog in AWK: facts, rules, recursion, queries and stratified
-negation in a single portable AWK program with no dependencies.
+awklog is Datalog in AWK: facts, rules, recursion, queries, stratified
+negation and aggregates in a single portable AWK program with no
+dependencies.
 
 awklog is intended as a small building block for tools such as build systems
 or generators that produce C source from formal specifications. It is kept
@@ -43,7 +44,7 @@ one on macOS and the BSDs), mawk and gawk are all tested. It has no other depend
 - [Limits](#limits)
 - [Portability](#portability)
 - [Design](#design)
-- [Not in this version](#not-in-this-version)
+- [Deliberately absent](#deliberately-absent)
 - [Development](#development)
 
 ## Install
@@ -273,6 +274,52 @@ The function names are not reserved. A literal that begins with one and
 parenthesis, so `length(a, 4).` is a fact and `length(W, N)` an atom, while
 `length(S) > 3` is a call. `not` takes an atom, never a call.
 
+**Aggregates.** `V = reducer { group }` folds a group of rows into one
+value and binds it to `V`, or, when `V` is already bound, tests that it
+equals that value. The group is one positive atom and, optionally, filters
+after or before it: comparisons and negations, separated by commas.
+
+```prolog
+size(C, N) :- course(C), N = count { takes(_, C) }.
+credits(P, S) :- student(P), S = sum(K) { grade(P, _, K), K > 0 }.
+roster(C, L) :- course(C), L = join(P, ", ") { takes(P, C) }.
+best(C, M) :- course(C), M = max(G) { grade(_, C, G) }.
+```
+
+| reducer | result | over no rows |
+|---|---|---|
+| `count` | the integer number of rows | `0` |
+| `sum(X)` | the integer sum of `X` | `0` |
+| `min(X)`, `max(X)` | the least or greatest `X`, by the order comparisons use | no value: the binding is dropped |
+| `join(X, "sep")` | the string of the texts of `X`, separated by `sep`, in the order comparisons use | `""` |
+
+A variable inside the braces that also occurs outside them is **shared**:
+it is bound before the aggregate runs, and the group holds the rows that
+match its value. Every other variable inside the braces is local to the
+group, so it is not a column of a query and does not bind anything outside.
+Above, `C` is shared and `P`, `K` and `G` are local. The group of each
+`course` value is folded once, and a course with no rows still gets a row:
+`0` from `count` and `sum`, `""` from `join`. `X` must be a named variable
+local to the group and bound by its atom.
+
+A fold counts the **matched rows, not the distinct values** of `X`: two
+students with equal grades both count, both add to `sum`, and both appear
+in `join`. `join` orders its values by the total order comparisons use (see
+Semantics), so its text does not depend on the order the rows were stored
+in; equal values are repeated.
+
+A reducer's name is a word of the language only before its braces:
+`count`, `sum` and `join` stay usable as predicates and symbols. `min` and
+`max` are also the two-argument text functions, and the braces tell them
+apart: `M = min(X) { p(X) }` is an aggregate, `M = min(A, B)` a call. An
+aggregate stands only alone after `V =` in a body: not inside an
+expression (`N = count { p(_) } + 1`), not in a head, and not inside
+another aggregate's braces. A wrong number of arguments
+(`join takes 2 arguments, not 1`) or braces holding no positive atom or
+more than one are syntax errors. The variables inside the braces must be
+bound there, by the atom or as shared variables; nothing inside braces
+assigns.
+
 **Constraints** use the headless spelling of answer set programming (clingo,
 DLV): `:- body.` states that the body must have no match. It is not
 Prolog's `:- goal.`, a directive run at load time; awklog has no directives.
@@ -298,9 +345,10 @@ rules in a file, and of literals in a body, does not change the result.
   row. A query prints each distinct row once.
 - **Recursion** may be direct or mutual, and cyclic data is fine: evaluation
   stops when a round derives nothing new.
-- **Safety.** Every variable in a rule's head, in a negated literal, or in a
-  comparison, its expressions included, must be bound: by a positive literal
-  of the same body, or by an assignment (below). A `_` in a negated literal
+- **Safety.** Every variable in a rule's head, in a negated literal, in a
+  comparison, its expressions included, or shared with an aggregate's braces
+  must be bound: by a positive literal of the same body, or by an assignment
+  (below). A `_` in a negated literal
   is the one exception (see Existential negation below). The same holds for
   the variables of a query or a constraint. Anything else is rejected before
   evaluation, with the location of the offending literal.
@@ -320,6 +368,12 @@ rules in a file, and of literals in a body, does not change the result.
   it runs. A program in which a predicate depends on itself through a
   negation (`a(X) :- b(X), not c(X).  c(X) :- b(X), not a(X).`) has no such
   arrangement and is rejected.
+- **Stratified aggregates.** An aggregate reads its relations whole, so
+  they must be complete before it runs: every predicate inside its braces,
+  negated or not, lies in a lower stratum than the rule's head, exactly as a
+  negated one does. A predicate that depends on itself through an aggregate
+  (`deg(X, N) :- edge(X, _), N = count { deg(_, _) }.`) is rejected with
+  `program contains recursion through an aggregate: deg/2`.
 - **Existential negation.** A `_` in a negated literal matches every value:
   `not edge(X, _)` is true when no row of `edge` has `X` in its first
   column, whatever the second holds, and `not edge(_, _)` is true when
@@ -351,14 +405,21 @@ rules in a file, and of literals in a body, does not change the result.
   range, and on a zero divisor. A text function fails only as described
   under [The language](#the-language): `substr` on a position or length
   that is no such integer, and `cat`, `upper`, `lower` or `substr` on a
-  result longer than 65,536 bytes. The first failure stops the run,
+  result longer than 65,536 bytes. An aggregate fails when `sum` meets a
+  value that is no such integer or reaches a total beyond that range (its
+  partial sums may pass it, in whatever order the rows come), and when
+  `join` would build a string longer than 65,536 bytes; it is reported at
+  the aggregate's variable. Whether an aggregate fails does not depend on
+  the evaluator, but when several of its values are bad, `sum` names the
+  first it meets in the order the rows are stored, so which one it names
+  may. The first failure stops the run,
   reported at the operator or call that failed (see
   [Diagnostics](#diagnostics-and-exit-status)). A comparison without an
   operator or a call never fails, and it runs as soon as its variables are
   bound, before every comparison with one, wherever it is written: so in
   `ratio(N, D), N / D > 3, D != 0` the guard `D != 0` keeps the zero
   divisor away from the division. Comparisons with an operator or a call
-  run last: each
+  run last, and so do aggregates, which may fail too: each
   time, the first one written whose inputs are bound runs next, so one of
   them guards another only when it runs first. A guard over a variable an assignment computes runs as
   soon as that assignment has, so in `r(N, M), Q = N / D, D != 0, D = M - 1`
@@ -656,9 +717,19 @@ literal read only once, too: a query such as `edge(X, 5)?` builds a full
 index of `edge` on its second column, costing one scan and about one entry
 per row, though a single scan would have answered it.
 
+An aggregate reads the rows of its relation that match its atom's bound
+arguments (the shared variables and any constants) once for each new set of
+values of its shared variables, through the same index a join would use:
+`N = count { takes(_, C) }` for every course reads only that course's rows
+of `takes`, so its cost is about the size of `takes` in all. Under `-I`, or
+when nothing in the atom is bound, it scans the whole relation instead, so
+the same program costs the number of courses times the size of `takes`.
+The result is kept for the rest of the run, one cell each, so a set of
+values met again costs one lookup.
+
 The join recurses once per body literal, so a statement (a rule body, a
-query or a constraint) holds at most 256 literals: `statement longer than 256
-literals`. An expression holds at most 128 steps, each operand, operator and
+query or a constraint) holds at most 256 literals, those inside an
+aggregate's braces included: `statement longer than 256 literals`. An expression holds at most 128 steps, each operand, operator and
 call one (`expression longer than 128 steps`), and at most 32 levels of
 parentheses, unary minus and calls (`expression nested more than 32 levels
 deep`). Each is a syntax error at the literal, step or level that is one too
@@ -674,8 +745,10 @@ longer than 65536 bytes`). A string literal has no such cap, so a fact may
 carry a long text, and `length` reads it whole.
 
 Every table that grows with the data is charged one **cell** per entry:
-stored tuples, negation projections, the rows a query or constraint has seen
-and the rows it keeps for sorting, and the lines held for standard output.
+stored tuples, negation projections, the results of aggregates and the
+values a `join` aggregate holds while it sorts them, the rows a query or
+constraint has seen and the rows it keeps for sorting, and the lines held
+for standard output.
 Nothing is refunded. Past the cell limit, `-L` (2,097,152 by default, at most
 4,294,967,296; `-L 0` for none), the run stops with status 1:
 
@@ -713,8 +786,8 @@ plans, which differ between the engines, and each holds about one entry per
 row of its relation.
 
 A join that stores nothing grows no table, so the **step limit**, `-S`, counts
-the candidate tuples joins examine, and the comparisons sorts make, and
-stops the run past it:
+the candidate tuples joins and aggregates examine, and the comparisons sorts
+make, `join`'s included, and stops the run past it:
 
 ```text
 pairs.dl:3:1: error: more than 1000000 evaluation steps in stratum 0; the program may not terminate or needs -S
@@ -774,7 +847,13 @@ with the file and line number each came from. All the real work happens in
    `n mod 2 = 1`). A literal that starts with a function's name and `(` is
    told apart by a scan past the parenthesized group, which stops at the
    end of the statement or at a lexical error, left for the parser to
-   report in its turn; only those literals pay for it. An expression is
+   report in its turn; only those literals pay for it. So is an aggregate,
+   by a scan past `V =`, the reducer's name and its arguments to the `{`;
+   only a literal that starts with a variable, or a reducer's name, pays
+   for that. A group's literals follow its aggregate in the body's
+   numbering, each marked with the aggregate whose braces hold it, and
+   every variable records whether it occurs inside braces, outside, or
+   both. An expression is
    parsed into a postfix program, in which a call is one step that pops its
    arguments, so evaluating it is a loop over a value stack. Facts, rules,
    queries and constraints all become *rules*: a fact is a rule with an empty
@@ -792,15 +871,20 @@ with the file and line number each came from. All the real work happens in
    in source order, until none is: an `=` is ready when it can assign, and
    anything else when its variables (a negation's `_` aside) are bound. What
    an assignment assigns counts as bound from then on. A literal left over,
-   or a head variable never bound, is unsafe. This ignores the
+   or a head variable never bound, is unsafe. An aggregate waits like a
+   literal that can fail, and is ready once its shared variables are bound;
+   it then assigns its variable, or tests it when it is bound already. Each
+   group is checked first, on its own: its atom and its shared variables
+   bind everything its filters read. This ignores the
    order the body is written in, because evaluation reorders it anyway. The
    same stage warns about a predicate that is read but never defined, and
    one that is derived but never read.
 4. **Stratify.** Build the predicate dependency graph (an edge from each rule
-   head to each body predicate, marked positive or negative) and take its
+   head to each body predicate, marked positive or negative; every atom
+   inside an aggregate's braces gives a negative edge) and take its
    transitive closure, by a depth-first walk from each predicate. A negative
-   edge whose target leads back to its source is recursion through negation,
-   and the program is rejected. Otherwise a simple relaxation over the list of
+   edge whose target leads back to its source is recursion through negation
+   or an aggregate, and the program is rejected. Otherwise a simple relaxation over the list of
    edges gives each predicate the lowest stratum such that it sits at or above
    what it uses and strictly above what it negates. The closure costs one
    walk of the reachable graph per predicate, and the check and each
@@ -808,7 +892,7 @@ with the file and line number each came from. All the real work happens in
    predicates; none needs an SCC algorithm.
 5. **Evaluate** one stratum at a time, lowest first. Lower strata are
    complete and never change while a higher one runs, which is what makes
-   `not` well defined. The first binding whose expression fails stops the
+   `not` and aggregates well defined. The first binding whose expression fails stops the
    run.
 6. **Check constraints** against the finished relations, in source order.
    Each runs like a query, keeping and sorting its rows; if any constraint
@@ -876,9 +960,27 @@ depends on the program's text alone, so each such binding fails or not
 whichever evaluator meets it. Both evaluators visit every such binding of
 the finished relations, since a failed binding derives nothing. That is why
 a program fails under one evaluator exactly when it fails under the other,
-assignments or not. The run stops at the first
+assignments or not.
+
+An aggregate in the tail folds its group: it reads the rows of the group's
+relation that match the atom's bound arguments, through an index as a join
+does (the whole relation under `-I`), matches each against the atom with
+the shared variables bound,
+runs the filters, those that cannot fail first, and adds what passes to
+the fold. The relation is complete, so the result depends on the relation
+and the shared values alone: it is kept, under the aggregate and those
+values, for the rest of the run, and `-v` counts the folds and the lookups
+that found a kept result. `count` and `sum` do not depend on the order of
+the rows: `sum` adds each value in three limbs of 26 bits, carrying after
+each row, so no partial sum rounds and only the total is checked against the
+exact range. `min`, `max` and `join` take the order comparisons use, and
+`join` sorts its values with the merge sort of `-s` before it joins them.
+So an aggregate gives the same result, and fails or not, under both
+evaluators, with or without `-I`, and under every awk. The run stops at the first
 failure it meets, and which one that is depends on the order an evaluator
-reaches the bindings in, so two evaluators may report different ones.
+reaches the bindings in, so two evaluators may report different ones; for
+the same reason, when several values in one `sum` are bad, which one it
+names depends on the order the evaluator stored the rows in.
 
 **Semi-naive evaluation.** Within a stratum, every rule first runs once over
 the full relations. After that, any missing derivation must use a row that
@@ -895,7 +997,7 @@ loop.
 
 - An interactive mode. `-q`, `-v` and repeated runs cover the same ground,
   and keeping the engine batch-only means an error always ends the run.
-- Aggregates (`count`, `sum`, …), floating point.
+- Floating point.
 - JSON output.
 
 ## Development
@@ -925,7 +1027,8 @@ first, may list a second outcome that is also correct or name the awks it
 runs under, and a case that needs a locale which is not installed is skipped
 and counted as such.
 `tests/gen.awk` writes random safe, stratified programs — recursion, mutual
-recursion, negation, comparisons, arithmetic, all three value types, and some
+recursion, negation, comparisons, arithmetic, aggregates, all three value
+types, and some
 that fail at run time on purpose — and `tests/fuzz.sh` runs each through both
 evaluators under every awk: the dumps and exit statuses must match between
 the engines and between the awks, and the unsorted output and exit status

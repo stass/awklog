@@ -1,0 +1,5 @@
+% Arithmetic that fails inside braces stops the run at its operator.
+ratio(a, 10, 0). ratio(a, 10, 2).
+group(a).
+big(G, N) :- group(G), N = count { ratio(G, X, D), X / D > 3 }.
+big(G, N)?

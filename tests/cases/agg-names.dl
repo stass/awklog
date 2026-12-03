@@ -1,0 +1,7 @@
+% The reducers' names are words only before their braces: count, sum and
+% join stay usable as predicates and symbols, and min and max as functions.
+count(sum). join(count, 2).
+a(X) :- count(X).
+b(Y) :- join(count, Y), X = max(Y, 1), X > 1.
+c(X) :- X = count.
+a(X)? b(Y)? c(X)?

@@ -1,0 +1,5 @@
+% A filter inside the braces reads only the atom's variables and those
+% shared with the body: nothing inside braces assigns.
+pay(ann, 3).
+n(N) :- N = count { pay(_, X), Y = X + 1 }.
+n(N)?

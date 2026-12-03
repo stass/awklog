@@ -1,0 +1,1 @@
+check-agg-var-outer.dl:4:23: error: the variable 'X' of sum occurs outside its braces

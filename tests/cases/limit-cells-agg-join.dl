@@ -1,0 +1,8 @@
+% A join holds its values while it sorts them, a cell each.  The same
+% program with count in place of the join runs in 11 cells; the six names
+% the join holds on the way take it past 12.
+course(algebra).
+takes(ann, algebra). takes(bob, algebra). takes(cid, algebra).
+takes(dan, algebra). takes(eve, algebra). takes(fay, algebra).
+roster(C, L) :- course(C), L = join(P, ", ") { takes(P, C) }.
+roster(C, L)?

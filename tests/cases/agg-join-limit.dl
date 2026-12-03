@@ -1,0 +1,6 @@
+% A join longer than 65536 bytes stops the run at the aggregate: here three
+% strings of 10240, 20480 and 40960 bytes.
+s(1, "0123456789").
+s(M, Y) :- s(N, X), N < 13, M = N + 1, Y = cat(X, X).
+big(L) :- L = join(X, "") { s(N, X), N >= 11 }.
+big(L), length(L) > 0?

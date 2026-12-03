@@ -35,6 +35,11 @@
 #	- text functions: comparisons with a call of one of them on one
 #	  side, over bound variables and constants of any type; substr
 #	  takes small integer constants, so no call fails;
+#	- aggregates: now and then "A = reducer { atom }" over a predicate of
+#	  a lower level, as a negation reads, its atom mixing variables bound
+#	  outside the braces with locals, sometimes with a filter; sum stands
+#	  mostly in numeric programs, since a symbol in its group fails the
+#	  run, and the result is bound for what follows;
 #	- programs that fail at run time on purpose: a divisor drawn from
 #	  data that holds 0, an operand bound to a symbol or a string, and
 #	  now and then a factor of 2^52, which overflows.  The driver
@@ -112,9 +117,10 @@ BEGIN {
 			emit(atom(p, query_vars(p)) "?")
 
 	printf "%% gen seed=%d numeric=%d facts=%d rules=%d recursive=%d " \
-		"negations=%d comparisons=%d arithmetic=%d text=%d\n", seed,
-		numeric, stat_facts, stat_rules, stat_recursive, stat_negations,
-		stat_comparisons, stat_arithmetic, stat_text
+		"negations=%d comparisons=%d arithmetic=%d text=%d " \
+		"aggregates=%d\n", seed, numeric, stat_facts, stat_rules,
+		stat_recursive, stat_negations, stat_comparisons,
+		stat_arithmetic, stat_text, stat_aggregates
 	for (i = 1; i <= out_n; i++)
 		print out[i]
 }
@@ -293,6 +299,11 @@ function emit_rule(h, base_case,   lv, npos, nneg, ncmp, i, k, p, args, t,
 		stat_negations++
 	}
 
+	if (rnd(4) == 0) {
+		lit[++nlit] = aggregate_literal(lv)
+		stat_aggregates++
+	}
+
 	nops = split("= != < <= > >=", ops, " ")
 	ncmp = (nbound > 0 && rnd(3) == 0) ? 1 + rnd(2) : 0
 	# An expression in a mixed program almost always meets a symbol or a
@@ -332,6 +343,55 @@ function emit_rule(h, base_case,   lv, npos, nneg, ncmp, i, k, p, args, t,
 	emit(head ".")
 	stat_rules++
 	stat_recursive += rec
+}
+
+# "A = reducer { atom }" over a predicate below level lv.  The atom's
+# arguments are variables bound outside the braces, which the group shares,
+# locals of its own, _ and constants; the reducer folds a local, so with no
+# local only count applies.  A filter compares a local with a bound term.
+# The result becomes bound for the literals drawn after it.
+function aggregate_literal(lv,   p, k, j, t, args, nloc, loc, f, red, filt,
+    ops, res) {
+	p = body_pred(lv, 1)
+	pread[p] = 1
+	args = ""
+	nloc = 0
+	for (k = 1; k <= parity[p]; k++) {
+		j = rnd(10)
+		if (j < 3 && nbound > 0) {
+			t = bound[1 + rnd(nbound)]
+		} else if (j < 8) {
+			t = "L" k
+			loc[++nloc] = t
+		} else if (j < 9) {
+			t = "_"
+		} else {
+			t = const_pick()
+		}
+		args = args (k > 1 ? ", " : "") t
+	}
+	f = nloc > 0 ? rnd(5) : 0
+	t = nloc > 0 ? loc[1 + rnd(nloc)] : ""
+	if (f == 0)
+		red = "count"
+	else if (f == 1)
+		red = (numeric || rnd(4) == 0 ? "sum(" : "min(") t ")"
+	else if (f == 2)
+		red = "max(" t ")"
+	else if (f == 3)
+		red = "min(" t ")"
+	else
+		red = "join(" t ", \", \")"
+	filt = ""
+	if (nloc > 0 && rnd(3) == 0) {
+		split("= != < <= > >=", ops, " ")
+		filt = ", " loc[1 + rnd(nloc)] " " ops[1 + rnd(6)] " " \
+			bound_term()
+	}
+	res = "A" (++nagg_var)
+	bound[++nbound] = res
+	isbound[res] = 1
+	return res " = " red " { " atom(p, args) filt " }"
 }
 
 # Queries do not reach the dump, but they still run, and a query that could

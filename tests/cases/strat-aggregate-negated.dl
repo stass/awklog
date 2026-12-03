@@ -1,0 +1,6 @@
+% A negated atom inside braces is an edge into a lower stratum too: here
+% p and q depend on each other through it.
+n(1).
+p(X) :- n(X), N = count { n(Y), not q(Y) }, X > N.
+q(X) :- p(X).
+p(X)?

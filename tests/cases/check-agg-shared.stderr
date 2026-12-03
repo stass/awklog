@@ -1,0 +1,1 @@
+check-agg-shared.dl:4:9: error: unsafe rule: variable 'X' in aggregate 'count' is not bound by a positive body literal or an assignment

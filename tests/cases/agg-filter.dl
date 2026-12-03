@@ -1,0 +1,6 @@
+% The filters inside braces run as in a body: a guard that cannot fail runs
+% before arithmetic, wherever it is written.
+ratio(a, 10, 0). ratio(a, 10, 2). ratio(a, 9, 3). ratio(b, 4, 0).
+group(a). group(b).
+big(G, N) :- group(G), N = count { ratio(G, X, D), X / D > 3, D != 0 }.
+big(G, N)?

@@ -1,0 +1,11 @@
+% count folds the rows of its group for each binding of the variables it
+% shares with the body: here the course.  A course nobody takes still has a
+% row, with 0, since its binding comes from course/1, outside the braces.
+course(algebra). course(biology). course(chemistry).
+takes(ann, algebra). takes(bob, algebra). takes(cid, algebra).
+takes(ann, biology).
+size(C, N) :- course(C), N = count { takes(_, C) }.
+% No shared variable: one count for the whole relation.
+students(N) :- N = count { takes(_, _) }.
+size(C, N)?
+students(N)?

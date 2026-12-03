@@ -1,0 +1,4 @@
+% join takes a variable and a separator.
+takes(ann, algebra).
+n(L) :- L = join(P) { takes(P, _) }.
+n(L)?

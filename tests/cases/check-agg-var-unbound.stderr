@@ -1,0 +1,1 @@
+check-agg-var-unbound.dl:3:9: error: the variable 'X' of sum is not bound by the atom inside its braces

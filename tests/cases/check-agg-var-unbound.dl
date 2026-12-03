@@ -1,0 +1,4 @@
+% The aggregated variable must be bound by the atom inside the braces.
+pay(ann, 3).
+n(S) :- S = sum(X) { pay(_, Y), Y > 0 }.
+n(S)?

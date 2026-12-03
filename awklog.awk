@@ -187,6 +187,17 @@ function init(   code) {
 	FUNCTION_ARITY["min"] = 2
 	FUNCTION_ARITY["max"] = 2
 	case_probed = 0
+	# The reducers of an aggregate, with their number of arguments.  A
+	# reducer's name is a word of the language only before its braces, so
+	# each stays usable as a symbol and a predicate name, and min and max
+	# as the text functions above (see lex_braces_follow()).
+	REDUCER_ARGS["count"] = 0
+	REDUCER_ARGS["sum"] = 1
+	REDUCER_ARGS["min"] = 1
+	REDUCER_ARGS["max"] = 1
+	REDUCER_ARGS["join"] = 2
+	# A sum keeps its total in three limbs of this base; see agg_sum_add().
+	SUM_LIMB = 67108864
 
 	src_n = 0
 	stat_lines = 0
@@ -209,6 +220,10 @@ function init(   code) {
 	stat_projections = 0
 	stat_indexes = 0
 	stat_iterations = 0
+	stat_folds = 0
+	stat_memo_hits = 0
+	agg_n = 0
+	parse_scope = 0
 	cells_used = 0
 	bytes_used = 0
 	steps_used = 0
@@ -438,10 +453,10 @@ function source_add_query(text,   parts, i, n, start) {
 # lines because the scanner walks through line ends transparently.
 #
 # Token kinds are IDENT, VAR, ANON, INT, STR, not, EOF and the punctuation
-# spelled as itself ("(", ")", ",", ".", "?", ":-", "::", "=", "!=", "<", "<=",
-# ">", ">=", "+", "-", "*", "/"), so a diagnostic can name a token without a
-# translation table.  mod is an IDENT, an operator only where the expression
-# parser expects one.
+# spelled as itself ("(", ")", "{", "}", ",", ".", "?", ":-", "::", "=",
+# "!=", "<", "<=", ">", ">=", "+", "-", "*", "/"), so a diagnostic can name a
+# token without a translation table.  mod is an IDENT, an operator only where
+# the expression parser expects one.
 
 function lex_start(i) {
 	lex_i = i
@@ -530,6 +545,50 @@ function lex_after_group(depth,   kind2) {
 	lex_quiet = 0
 	lex_restore()
 	return kind2
+}
+
+# Whether an aggregate's braces follow: after the lookahead, a reducer's name
+# (var_first 0), or after the lookahead variable, "=" and a reducer's name
+# (var_first 1), comes "{", or a parenthesized group and then "{".  The
+# braces are what tell "M = min(X) { ... }", an aggregate, from
+# "M = min(A, B)", a call of the text function.  As in lex_after_group(), the
+# scan stops at the end of the statement, and a lexical error answers no.
+function lex_braces_follow(var_first,   kind2, name, depth) {
+	lex_save()
+	lex_quiet = 1
+	lex_bad = 0
+	kind2 = pk_kind
+	name = pk_text
+	if (var_first) {
+		kind2 = ""
+		if (lex_scan() == "=" && !lex_bad) {
+			kind2 = lex_scan()
+			name = pk_text
+		}
+	}
+	if (kind2 == "IDENT" && (name in REDUCER_ARGS) && !lex_bad) {
+		kind2 = lex_scan()
+		depth = (kind2 == "(") ? 1 : 0
+		while (depth > 0 && !lex_bad) {
+			kind2 = lex_scan()
+			if (kind2 == "(")
+				depth++
+			else if (kind2 == ")")
+				depth--
+			else if (kind2 == "." || kind2 == "?" || kind2 == ":-" ||
+			    kind2 == "::" || kind2 == "EOF")
+				break
+			if (depth == 0)
+				kind2 = lex_scan()
+		}
+	} else {
+		kind2 = ""
+	}
+	if (lex_bad)
+		kind2 = ""
+	lex_quiet = 0
+	lex_restore()
+	return kind2 == "{"
 }
 
 # The cursor and the lookahead slot, copied aside for a scan ahead.  There is
@@ -629,7 +688,7 @@ function lex_scan(   line, c, span, two) {
 		lex_col += 2
 		return pk_kind = two
 	}
-	if (index("(),.?=<>+-*/", c) > 0) {
+	if (index("(){},.?=<>+-*/", c) > 0) {
 		lex_col++
 		return pk_kind = c
 	}
@@ -875,9 +934,11 @@ function tuple_add(p, n, argv,   key, t, k, j) {
 # ---------------------------------------------------------------- limits ---
 #
 # The tables that grow with the data are charged here: the tuple store,
-# negation projections, the rows a query or constraint has seen and keeps,
-# and the lines held for standard output.  Nothing is refunded when a table
-# is cleared, so the counts only rise and a limit is crossed at one point.
+# negation projections, the results of aggregates and the values a join
+# aggregate holds to sort, the rows a query or constraint has seen and keeps,
+# and the lines held for standard output.
+# Nothing is refunded when a table is cleared, so the counts only rise and a
+# limit is crossed at one point.
 #
 # The relation dump is a test hook and is not charged at all, neither its
 # lines nor the comparisons of its sort (charge_off), so that it adds
@@ -1039,7 +1100,7 @@ function parse_label(r) {
 # A statement that starts with a literal: a fact, a rule or a query, told
 # apart by what follows the first literal.
 function parse_headed(r,   k, n) {
-	parse_literal(r, 1)
+	n = parse_literal(r, 1)
 	k = lex_peek()
 	if (k == ":-") {
 		lex_next()
@@ -1058,12 +1119,9 @@ function parse_headed(r,   k, n) {
 		rule_body_n[r] = 0
 		rule_is_fact[r] = 1
 	} else if (k == "," || k == "?") {
-		n = 1
 		while (lex_peek() == ",") {
 			lex_next()
-			n++
-			statement_room(n)
-			parse_literal(r, n)
+			n = parse_literal(r, n + 1)
 		}
 		rule_body_n[r] = n
 		expect("?", "'?'")
@@ -1099,13 +1157,11 @@ function parse_constraint(r) {
 }
 
 # body := literal ("," literal)*   -- into positions 1.. of rule r; returns
-# the number of literals.
+# the number of positions, the literals of groups included.
 function parse_body(r,   n) {
 	n = 0
 	for (;;) {
-		n++
-		statement_room(n)
-		parse_literal(r, n)
+		n = parse_literal(r, n + 1)
 		if (lex_peek() != ",")
 			break
 		lex_next()
@@ -1114,7 +1170,7 @@ function parse_body(r,   n) {
 }
 
 # Refuses literal n of a statement past the limit, at the literal, before it
-# is parsed.
+# is parsed.  The literals inside an aggregate's braces count too.
 function statement_room(n) {
 	if (n <= STATEMENT_LITERAL_LIMIT)
 		return
@@ -1151,12 +1207,13 @@ function rule_promote_head(r,   k, n) {
 }
 
 # A query's columns are its named variables in order of first appearance;
-# anonymous variables are never projected.  The head
-# predicate stays 0: a query emits rows, it does not populate a relation.
+# anonymous variables, and those that occur only inside an aggregate's
+# braces, are never projected.  The head predicate stays 0: a query emits
+# rows, it does not populate a relation.
 function rule_query_head(r,   s, n) {
 	n = 0
 	for (s = 1; s <= rule_var_n[r]; s++) {
-		if (rule_var_name[r, s] == "")
+		if (rule_var_name[r, s] == "" || !((r, s) in slot_outer))
 			continue
 		n++
 		rule_head_kind[r, n] = 1
@@ -1165,7 +1222,12 @@ function rule_query_head(r,   s, n) {
 	rule_head_arity[r] = n
 }
 
-# literal := atom | "not" atom | comparison
+# literal := atom | "not" atom | comparison | aggregate
+#
+# Into position i of rule r, in the scope being parsed: 0 for the body
+# itself, or the aggregate whose braces hold the literal (parse_scope).
+# Returns the last position used, which is past i only for an aggregate,
+# whose group's literals follow it.
 #
 # An IDENT in literal position starts an atom unless a comparison or an
 # arithmetic operator follows it, in which case it is a bare symbol operand
@@ -1173,29 +1235,145 @@ function rule_query_head(r,   s, n) {
 # which case it is a call ("length(S) > 3").  So length(a, 4) is an atom,
 # and a fact may still use a function's name as its predicate.
 function parse_literal(r, i,   k) {
+	statement_room(i)
+	lit_scope[r, i] = parse_scope
 	k = lex_peek()
+	if (k == "VAR" && lex_braces_follow(1))
+		return parse_aggregate(r, i)
+	if (k == "ANON" && lex_braces_follow(1))
+		die(source_where(pk_ln, pk_col), "syntax error: an " \
+			"aggregate's result must be a named variable, not _")
+	if (k == "IDENT" && (pk_text in REDUCER_ARGS) && lex_braces_follow(0))
+		aggregate_misplaced(pk_ln, pk_col)
 	if (k == "not") {
 		lex_next()
 		expect("IDENT", "a predicate name")
 		rule_lit_kind[r, i] = 2
 		parse_atom(r, i, tok_text, tok_ln, tok_col)
 		atom_check_not_call(r, i)
-		return
+		return i
 	}
 	if (k == "IDENT" && !operand_follows()) {
 		lex_next()
 		rule_lit_kind[r, i] = 1
 		parse_atom(r, i, tok_text, tok_ln, tok_col)
 		atom_check_not_call(r, i)
-		return
+		return i
 	}
 	if (k == "IDENT" || k == "VAR" || k == "ANON" || k == "INT" ||
 	    k == "STR" || k == "-" || k == "(") {
 		parse_comparison(r, i)
-		return
+		return i
 	}
 	die(source_where(pk_ln, pk_col),
 		"syntax error: expected a literal, found " token_desc(pk_kind, pk_text))
+}
+
+# aggregate := variable "=" reducer [ "(" args ")" ] "{" group "}"
+#
+# Literal i holds the result variable as its one term and names aggregate
+# a, whose group's literals take positions i + 1 to agg_last[a] in scope a.
+# The reducer's variable is parsed in scope a too: it belongs to the group.
+# An aggregate is fallible, so it runs in the tail of its body (see
+# check_rule_safety()), after every binding it reads is complete.
+function parse_aggregate(r, i,   a, last) {
+	if (parse_scope != 0)
+		aggregate_misplaced(pk_ln, pk_col)
+	lex_next()
+	rule_lit_line[r, i] = tok_ln
+	rule_lit_col[r, i] = tok_col
+	rule_lit_kind[r, i] = 4
+	rule_lit_pred[r, i] = 0
+	rule_lit_arity[r, i] = 1
+	term_kind[r, i, 1] = 1
+	term_val[r, i, 1] = var_slot(r, tok_text)
+	lex_next()
+	lex_next()
+	a = ++agg_n
+	lit_agg[r, i] = a
+	agg_lit[a] = i
+	agg_fn[a] = tok_text
+	parse_scope = a
+	parse_reducer_args(r, a, tok_ln, tok_col)
+	expect("{", "'{'")
+	last = parse_group(r, i, a)
+	expect("}", "'}'")
+	parse_scope = 0
+	agg_last[a] = last
+	lit_fallible[r, i] = 1
+	rule_fallible_n[r]++
+	if (comparator_p(lex_peek()) || operator_p(pk_kind, pk_text))
+		aggregate_misplaced(rule_lit_line[r, i], rule_lit_col[r, i])
+	return last
+}
+
+# The reducer's arguments: none for count, "(X)" for sum, min and max, and
+# "(X, separator)" for join.  They are read as terms and counted first, so
+# that a wrong number of them is reported as such, whatever they are.
+function parse_reducer_args(r, a, ln, col,   argc, kind, val, aln, acol) {
+	agg_var[a] = 0
+	agg_sep[a] = ""
+	argc = 0
+	if (lex_peek() == "(") {
+		lex_next()
+		while (lex_peek() != ")") {
+			argc++
+			aln[argc] = pk_ln
+			acol[argc] = pk_col
+			parse_term(r)
+			kind[argc] = pt_kind
+			val[argc] = pt_val
+			if (lex_peek() != ",")
+				break
+			lex_next()
+		}
+		expect(")", "')'")
+	}
+	arity_check(agg_fn[a], argc, REDUCER_ARGS[agg_fn[a]], ln, col)
+	if (argc >= 1) {
+		if (kind[1] != 1 || rule_var_name[r, val[1]] == "")
+			die(source_where(aln[1], acol[1]), "syntax error: " \
+				agg_fn[a] " takes a named variable")
+		agg_var[a] = val[1]
+	}
+	if (argc == 2) {
+		if (kind[2] != 3)
+			die(source_where(aln[2], acol[2]), "syntax error: " \
+				"the separator of join is a string")
+		agg_sep[a] = value_text(val[2])
+	}
+}
+
+# group := literal ("," literal)*   -- after position i, with exactly one
+# positive atom; returns the last position.
+function parse_group(r, i, a,   j, atoms) {
+	atoms = 0
+	j = i
+	for (;;) {
+		j = parse_literal(r, j + 1)
+		if (rule_lit_kind[r, j] == 1) {
+			atoms++
+			agg_atom[a] = j
+		}
+		if (lex_peek() != ",")
+			break
+		lex_next()
+	}
+	if (atoms != 1)
+		die(source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
+			"syntax error: an aggregate's braces hold exactly one " \
+			"positive atom, not " atoms)
+	return j
+}
+
+# A reducer with its braces anywhere but directly after "V =" in a body: in
+# an expression, alone as a literal, or inside another aggregate's braces.
+function aggregate_misplaced(ln, col) {
+	if (parse_scope != 0)
+		die(source_where(ln, col), "syntax error: an aggregate may " \
+			"not stand inside another one's braces")
+	die(source_where(ln, col), "syntax error: an aggregate stands " \
+		"only alone after 'V =', as in 'N = count { p(X) }'")
 }
 
 # Whether the name in the lookahead begins an operand rather than an atom.
@@ -1421,6 +1599,9 @@ function parse_primary(r, e) {
 		expect(")", "')'")
 		return
 	}
+	if (pk_kind == "IDENT" && (pk_text in REDUCER_ARGS) &&
+	    lex_braces_follow(0))
+		aggregate_misplaced(pk_ln, pk_col)
 	if (pk_kind == "IDENT" && lex_peek2() == "(") {
 		parse_call(r, e)
 		return
@@ -1464,13 +1645,13 @@ function parse_call(r, e,   name, ln, col, argc, start) {
 	}
 	expect(")", "')'")
 	expr_depth--
-	call_check_arity(name, argc, ln, col)
+	arity_check(name, argc, FUNCTION_ARITY[name], ln, col)
 	expr_emit(e, name, argc, ln, col)
 }
 
-# Refuses a call whose function takes another number of arguments.
-function call_check_arity(name, argc, ln, col,   want, takes) {
-	want = FUNCTION_ARITY[name]
+# Refuses a call of a function, or a reducer, written at (ln, col) with argc
+# arguments, when it takes want.
+function arity_check(name, argc, want, ln, col,   takes) {
 	if (argc == want || (want == FUNCTION_VARIADIC && argc > 0))
 		return
 	takes = want " arguments"
@@ -1599,15 +1780,25 @@ function term_from_token(r, sign, ln, col,   k) {
 # Each variable becomes a small integer slot, numbered in order of first
 # appearance, so evaluation never looks a name up.  Every occurrence of _ gets
 # a fresh nameless slot, so pair(_, _) does not force the two arguments to be
-# equal.
+# equal.  A named variable has one slot in every scope; where it occurs is
+# recorded apart, outside all braces (slot_outer) or inside the braces of
+# aggregate a (slot_in_group).  A variable of a group is shared when it also
+# occurs outside them, and local to the group otherwise.  Two groups may
+# share the slot of a local, since folds never nest.
 function var_slot(r, name,   s) {
-	if (name != "" && (r, name) in rule_var_slot)
-		return rule_var_slot[r, name]
-	rule_var_n[r]++
-	s = rule_var_n[r]
-	rule_var_name[r, s] = name
-	if (name != "")
-		rule_var_slot[r, name] = s
+	if (name != "" && (r, name) in rule_var_slot) {
+		s = rule_var_slot[r, name]
+	} else {
+		rule_var_n[r]++
+		s = rule_var_n[r]
+		rule_var_name[r, s] = name
+		if (name != "")
+			rule_var_slot[r, name] = s
+	}
+	if (parse_scope == 0)
+		slot_outer[r, s] = 1
+	else
+		slot_in_group[r, s, parse_scope] = 1
 	return s
 }
 
@@ -1683,14 +1874,24 @@ function check_program(   r) {
 # Every slot a positive literal binds starts out bound.  A test that cannot
 # fail and reads only those slots is phase 1.  Every other literal waits in
 # pending until the closure places it in the tail; one it never places is
-# unsafe, and so is a head over a slot nothing binds.
+# unsafe, and so is a head over a slot nothing binds.  An aggregate always
+# waits, since it is fallible.  All of this is over the literals outside
+# every pair of braces, which rule_main_n[r] counts; each group is checked
+# on its own first (check_group()).
 function check_rule_safety(r,   bound, pending, placed, np, i) {
-	for (i = 1; i <= rule_body_n[r]; i++)
-		if (rule_lit_kind[r, i] == 1)
+	rule_main_n[r] = 0
+	for (i = 1; i <= rule_body_n[r]; i++) {
+		if (lit_scope[r, i] != 0)
+			continue
+		rule_main_n[r]++
+		if (rule_lit_kind[r, i] == 4)
+			check_group(r, lit_agg[r, i])
+		else if (rule_lit_kind[r, i] == 1)
 			atom_mark_bound(r, i, bound)
+	}
 	np = 0
 	for (i = 1; i <= rule_body_n[r]; i++) {
-		if (rule_lit_kind[r, i] == 1)
+		if (rule_lit_kind[r, i] == 1 || lit_scope[r, i] != 0)
 			continue
 		if (!((r, i) in lit_fallible) &&
 		    lit_first_unbound(r, i, bound) == 0)
@@ -1758,8 +1959,12 @@ function closure_next(r, pending, np, placed, bound,   j, i, side, fallible,
 # is a named variable not yet bound, and every variable of the other side is
 # bound.  0 when it assigns nothing.  At most one side can qualify, since the
 # other side then holds an unbound variable.  A _ is never assigned: nothing
-# could read the value.
+# could read the value.  An aggregate assigns its result, its one term, once
+# its shared slots are bound, unless the result is bound already.
 function lit_assign_side(r, i, bound,   k, s) {
+	if (rule_lit_kind[r, i] == 4)
+		return !(term_val[r, i, 1] in bound) &&
+			lit_first_unbound(r, i, bound) == 0
 	if (rule_lit_kind[r, i] != 3 || rule_lit_op[r, i] != "=")
 		return 0
 	for (k = 1; k <= 2; k++) {
@@ -1775,7 +1980,16 @@ function lit_assign_side(r, i, bound,   k, s) {
 }
 
 # The first slot of literal i, in source order, that is not in bound, or 0.
-function lit_first_unbound(r, i, bound,   k, s) {
+# What an aggregate reads is its shared slots, in slot order; its result is
+# what it assigns or tests.
+function lit_first_unbound(r, i, bound,   k, s, a) {
+	if (rule_lit_kind[r, i] == 4) {
+		a = lit_agg[r, i]
+		for (k = 1; k <= agg_shared_n[a]; k++)
+			if (!(agg_shared[a, k] in bound))
+				return agg_shared[a, k]
+		return 0
+	}
 	for (k = 1; k <= rule_lit_arity[r, i]; k++) {
 		s = operand_first_unbound(r, i, k, bound)
 		if (s > 0)
@@ -1787,6 +2001,8 @@ function lit_first_unbound(r, i, bound,   k, s) {
 function unsafe_literal(r, i, bound,   what) {
 	if (rule_lit_kind[r, i] == 2)
 		what = "'not " predicate_label(rule_lit_pred[r, i]) "'"
+	else if (rule_lit_kind[r, i] == 4)
+		what = "aggregate '" agg_fn[lit_agg[r, i]] "'"
 	else
 		what = "comparison '" rule_lit_op[r, i] "'"
 	die(source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
@@ -1845,6 +2061,84 @@ function check_head_safety(r, bound,   k, s, where) {
 	}
 }
 
+# A group is checked in its own scope.  Its atom binds its locals, and its
+# shared slots count as bound, since the aggregate runs only once the body
+# has bound them.  Every other literal of the group is then a test over
+# those: nothing inside braces assigns.
+function check_group(r, a,   bound, i, s) {
+	i = agg_lit[a]
+	s = term_val[r, i, 1]
+	if ((r, s, a) in slot_in_group)
+		die(source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
+			"error: the result '" var_display(r, s) "' of an " \
+			"aggregate occurs inside its braces")
+	group_collect_shared(r, a)
+	group_check_reducer_var(r, a)
+	atom_mark_bound(r, agg_atom[a], bound)
+	for (s = 1; s <= agg_shared_n[a]; s++)
+		bound[agg_shared[a, s]] = 1
+	for (i = agg_lit[a] + 1; i <= agg_last[a]; i++) {
+		if (i == agg_atom[a] || lit_first_unbound(r, i, bound) == 0)
+			continue
+		die(source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
+			"error: unsafe " rule_noun(r) ": variable '" \
+			var_display(r, lit_first_unbound(r, i, bound)) "' " \
+			"inside an aggregate's braces is not bound by its " \
+			"atom or outside the braces")
+	}
+	group_order_filters(r, a)
+}
+
+# The slots of group a that also occur outside every pair of braces, in
+# slot order, as agg_shared[a, 1..agg_shared_n[a]].
+function group_collect_shared(r, a,   s) {
+	agg_shared_n[a] = 0
+	for (s = 1; s <= rule_var_n[r]; s++) {
+		if (!((r, s, a) in slot_in_group) || !((r, s) in slot_outer))
+			continue
+		agg_shared[a, ++agg_shared_n[a]] = s
+	}
+}
+
+# The reducer's variable must be a local that the group's atom binds, or it
+# would hold one value for the whole group, or none.
+function group_check_reducer_var(r, a,   s, i, k, where) {
+	s = agg_var[a]
+	if (s == 0)
+		return
+	where = source_where(rule_lit_line[r, agg_lit[a]],
+		rule_lit_col[r, agg_lit[a]])
+	if ((r, s) in slot_outer)
+		die(where, "error: the variable '" var_display(r, s) "' of " \
+			agg_fn[a] " occurs outside its braces")
+	i = agg_atom[a]
+	for (k = 1; k <= rule_lit_arity[r, i]; k++)
+		if (term_kind[r, i, k] == 1 && term_val[r, i, k] == s)
+			return
+	die(where, "error: the variable '" var_display(r, s) "' of " \
+		agg_fn[a] " is not bound by the atom inside its braces")
+}
+
+# The order the fold tests the group's other literals in,
+# agg_f[a, 1..agg_f_n[a]]: those that cannot fail, then those that can, each
+# in source order, so that a guard runs before the arithmetic it protects.
+function group_order_filters(r, a,   fallible, i) {
+	agg_f_n[a] = 0
+	for (fallible = 0; fallible <= 1; fallible++)
+		for (i = agg_lit[a] + 1; i <= agg_last[a]; i++) {
+			if (i == agg_atom[a])
+				continue
+			if (((r, i) in lit_fallible) == fallible)
+				agg_f[a, ++agg_f_n[a]] = i
+		}
+}
+
+# Whether literal i reads a relation: an atom, negated or not, inside braces
+# or outside.
+function lit_reads_pred(r, i) {
+	return rule_lit_kind[r, i] == 1 || rule_lit_kind[r, i] == 2
+}
+
 # A predicate with neither facts nor rules is an empty relation rather than an
 # error, so that a program whose fact file is absent still runs; the warning
 # goes to stderr, leaving stdout clean for pipelines.
@@ -1853,7 +2147,7 @@ function check_head_safety(r, bound,   k, s, where) {
 function check_undefined(   r, i, p) {
 	for (r = 1; r <= rule_n; r++)
 		for (i = 1; i <= rule_body_n[r]; i++) {
-			if (rule_lit_kind[r, i] == 3)
+			if (!lit_reads_pred(r, i))
 				continue
 			p = rule_lit_pred[r, i]
 			if ((p in pred_has_fact) || (p in pred_has_rule))
@@ -1885,7 +2179,7 @@ function check_undefined(   r, i, p) {
 function check_unused(   r, i, p, read, reported) {
 	for (r = 1; r <= rule_n; r++)
 		for (i = 1; i <= rule_body_n[r]; i++)
-			if (rule_lit_kind[r, i] != 3)
+			if (lit_reads_pred(r, i))
 				read[rule_lit_pred[r, i]] = 1
 	for (r = 1; r <= rule_n; r++) {
 		if (rule_is_fact[r] || rule_is_query[r])
@@ -1915,12 +2209,16 @@ function var_display(r, s) {
 # ------------------------------------------------- dependencies and strata ---
 
 # One edge per head/body-literal pair, positive or negative.  Facts have no
-# body and a query has no head, so neither contributes.  Every edge goes on
-# the list dep_edge_p/q/neg[1..dep_edge_n] that stratify() walks; a repeated
-# pair only costs one more test per pass, so the list is not deduplicated.
-# path[] holds each distinct pair whatever its sign, and the first time a
-# pair enters it, q also goes on p's adjacency list dep_adj[p, 1..
-# dep_adj_n[p]], which closure() follows to close path[].
+# body and a query has no head, so neither contributes.  An atom inside an
+# aggregate's braces, negated or not, gives a negative edge: the fold reads
+# its relation whole, so the relation must be complete before the aggregate
+# runs, exactly as a negated one must.  Every edge goes on the list
+# dep_edge_p/q/neg[1..dep_edge_n] that stratify() walks, dep_edge_neg 1 for
+# a negation and 2 for an aggregate, which only the message about a cycle
+# tells apart; a repeated pair only costs one more test per pass, so the
+# list is not deduplicated.  path[] holds each distinct pair whatever its
+# sign, and the first time a pair enters it, q also goes on p's adjacency
+# list dep_adj[p, 1..dep_adj_n[p]], which closure() follows to close path[].
 function build_deps(   r, i, p, q, kind) {
 	for (p = 1; p <= pred_n; p++)
 		dep_adj_n[p] = 0
@@ -1930,14 +2228,18 @@ function build_deps(   r, i, p, q, kind) {
 			continue
 		p = rule_head_pred[r]
 		for (i = 1; i <= rule_body_n[r]; i++) {
-			kind = rule_lit_kind[r, i]
-			if (kind == 3)
+			if (!lit_reads_pred(r, i))
 				continue
 			q = rule_lit_pred[r, i]
 			dep_edge_n++
 			dep_edge_p[dep_edge_n] = p
 			dep_edge_q[dep_edge_n] = q
-			dep_edge_neg[dep_edge_n] = (kind == 2)
+			kind = 0
+			if (lit_scope[r, i] != 0)
+				kind = 2
+			else if (rule_lit_kind[r, i] == 2)
+				kind = 1
+			dep_edge_neg[dep_edge_n] = kind
 			if ((p, q) in path)
 				continue
 			path[p, q] = 1
@@ -1947,13 +2249,13 @@ function build_deps(   r, i, p, q, kind) {
 	}
 }
 
-# Recursion through negation is looked for directly, before any stratum is
-# assigned: a negative edge p -> q with q leading back to p is such a cycle by
-# definition, and the lowest-numbered such p is a deterministic predicate to
-# name that is really on it.  (Relaxing until some stratum exceeds the number
-# of predicates would also detect the cycle, but would name whichever
-# predicate crossed first, which is as often one standing above the cycle as
-# one on it.)
+# Recursion through negation or an aggregate is looked for directly, before
+# any stratum is assigned: a negative edge p -> q with q leading back to p is
+# such a cycle by definition, and the lowest-numbered such p is a
+# deterministic predicate to name that is really on it.  (Relaxing until some
+# stratum exceeds the number of predicates would also detect the cycle, but
+# would name whichever predicate crossed first, which is as often one
+# standing above the cycle as one on it.)
 #
 # With that ruled out, a simple relaxation converges: raise stratum[p] until
 # every positive edge satisfies stratum[p] >= stratum[q] and every negative
@@ -1965,19 +2267,21 @@ function build_deps(   r, i, p, q, kind) {
 # few hundred predicates would otherwise spend seconds on P^2 tests per pass
 # and P^3 for the closure before reading any data.  The relaxation reaches
 # the same minimal strata whatever the order of the edges.
-function stratify(   p, q, s, e, bad, changed) {
+function stratify(   p, q, s, e, bad, through, changed) {
 	build_deps()
 	closure()
 	bad = 0
 	for (e = 1; e <= dep_edge_n; e++) {
 		p = dep_edge_p[e]
 		q = dep_edge_q[e]
-		if (dep_edge_neg[e] && ((q, p) in path) && (bad == 0 || p < bad))
-			bad = p
+		if (!dep_edge_neg[e] || !((q, p) in path) || (bad && p >= bad))
+			continue
+		bad = p
+		through = (dep_edge_neg[e] == 1) ? "negation" : "an aggregate"
 	}
 	if (bad)
 		die(pred_where(bad), "error: program contains " \
-			"recursion through negation: " predicate_label(bad))
+			"recursion through " through ": " predicate_label(bad))
 	for (p = 1; p <= pred_n; p++)
 		stratum[p] = 0
 	changed = 1
@@ -2176,7 +2480,7 @@ function delta_scanned(s,   r, i, p, n, j) {
 # alongside a recursive path -- has to keep firing as that relation grows.
 function delta_next_pos(r, s, from,   i, p) {
 	for (i = from + 1; i <= rule_body_n[r]; i++) {
-		if (rule_lit_kind[r, i] != 1)
+		if (rule_lit_kind[r, i] != 1 || lit_scope[r, i] != 0)
 			continue
 		p = rule_lit_pred[r, i]
 		if (stratum[p] == s && (p in pred_has_rule))
@@ -2267,10 +2571,13 @@ function negation_projections(r,   i, p, mask) {
 # relations, so a run fails under one exactly when it fails under the other,
 # though not always at the same binding.  The price is that a tail literal
 # never prunes a scan early.
+#
+# A group's literals are not planned: the fold runs them.  Returns the
+# length of the plan.
 function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
     size) {
 	n = rule_body_n[r]
-	n1 = n - rule_tail_n[r]
+	n1 = rule_main_n[r] - rule_tail_n[r]
 	array_clear(plan_done)
 	array_clear(plan_bound)
 	np = 0
@@ -2292,7 +2599,7 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 		best = 0
 		for (i = 1; i <= n; i++)
 			if (!(i in plan_done) && rule_lit_kind[r, i] != 1 &&
-			    !((r, i) in lit_tail) &&
+			    lit_scope[r, i] == 0 && !((r, i) in lit_tail) &&
 			    lit_first_unbound(r, i, plan_bound) == 0) {
 				best = i
 				break
@@ -2305,7 +2612,8 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 			best_bound = -1
 			best_size = 0
 			for (i = 1; i <= n; i++) {
-				if ((i in plan_done) || rule_lit_kind[r, i] != 1)
+				if ((i in plan_done) || lit_scope[r, i] != 0 ||
+				    rule_lit_kind[r, i] != 1)
 					continue
 				nb = plan_bound_count(r, i)
 				size = pred_tuple_count[rule_lit_pred[r, i]]
@@ -2323,7 +2631,8 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 		# dropping a filter should that ever stop holding.
 		if (best == 0)
 			for (i = 1; i <= n; i++)
-				if (!(i in plan_done) && !((r, i) in lit_tail)) {
+				if (!(i in plan_done) && lit_scope[r, i] == 0 &&
+				    !((r, i) in lit_tail)) {
 					best = i
 					break
 				}
@@ -2334,7 +2643,7 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 	}
 	for (i = 1; i <= rule_tail_n[r]; i++)
 		plan[++np] = rule_tail[r, i]
-	return n
+	return np
 }
 
 # Only a positive literal binds, so only a positive literal marks; a
@@ -2374,6 +2683,10 @@ function join(r, n, pos,   i, kind, p, c, k, t, source) {
 	}
 	i = plan[pos]
 	kind = rule_lit_kind[r, i]
+	if (kind == 4) {
+		join_aggregate(r, n, pos, i)
+		return
+	}
 	if ((r, i) in lit_assign) {
 		join_assign(r, n, pos, i)
 		return
@@ -2645,7 +2958,7 @@ function source_tuple(source, p, k) {
 # (see plan_rule), or whether a run failed would depend on which partial
 # bindings the engine happened to reach it with.  Only expressions fail:
 # arithmetic, and text calls such as a substr position that is not an
-# integer or a result longer than the text limit.
+# integer or a result longer than the text limit; and aggregates.
 function eval_compare(r, i,   op, a, b, order) {
 	a = operand_value(r, i, 1)
 	b = operand_value(r, i, 2)
@@ -2759,14 +3072,22 @@ function expr_eval(e,   stack, depth, j, op, a, b, argc) {
 # The number an encoded value holds, or a failure naming its role (what)
 # when it is not an integer arithmetic may take: a symbol or a string from
 # the data or from a call, or a number from the data beyond the exact range.
-function arith_operand(e, j, v, what,   x) {
+function arith_operand(e, j, v, what,   why) {
+	why = int_problem(v)
+	if (why != "")
+		fail(e, j, what why)
+	return substr(v, 3) + 0
+}
+
+# Why encoded value v is no integer arithmetic may take, as the end of a
+# sentence about it, or "" when it is one.
+function int_problem(v,   x) {
 	if (substr(v, 1, 1) != "n")
-		fail(e, j, what " is the " value_noun(v))
+		return " is the " value_noun(v)
 	x = substr(v, 3) + 0
 	if (!int_exact(x))
-		fail(e, j, what " is " number_text(x) \
-			", outside the exact integer range")
-	return x
+		return " is " number_text(x) ", outside the exact integer range"
+	return ""
 }
 
 # a op b for two exact integers, or a failure.
@@ -2897,10 +3218,218 @@ function text_index(v, t,   needle) {
 	return value_encode("n", index(value_text(v), needle))
 }
 
+# ------------------------------------------------------------- aggregates ---
+#
+# "V = reducer { group }" folds the tuples of the group's one positive atom
+# that pass the group's other literals, for one binding of its shared slots,
+# the variables it has in common with the body outside the braces.  Its atom
+# gives a negative edge, so the relation is complete before the aggregate
+# runs, and the fold reads every tuple of it that matches the atom's bound
+# arguments, the shared variables and constants: through the index join()
+# would use for those positions, or the whole relation under -I or when
+# nothing is bound.  Both give the same tuples, so which ones a fold sees
+# depends on the relation alone, not on the engine or -I.  A fold's result is
+# therefore fixed for the run, and is kept per aggregate and shared values
+# (agg_memo), a cell each; each new set of shared values reads its tuples
+# once.  Every tuple examined is a step.  Folds never nest, so one set of
+# accumulators serves them all.
+#
+# A fold is a bag over the matched tuples, not a set of the reducer's
+# values: two tuples that give one value count twice in count and sum, and
+# appear twice in join.  The results do not depend on the order the tuples
+# are stored in, which the engines differ on: count and sum are order-free
+# (see agg_sum_add()), min and max take the order comparisons use, and join
+# sorts its values by that order before it joins them.
+
+# Literal i, aggregate a, for the current binding: assigns its result or
+# tests it against the bound one.  min or max over no tuple has no value,
+# and drops the binding.
+function join_aggregate(r, n, pos, i,   v, s) {
+	v = agg_value(r, i)
+	if (v == "")
+		return
+	s = term_val[r, i, 1]
+	if (!((r, i) in lit_assign)) {
+		if (bind_val[s] == v)
+			join(r, n, pos + 1)
+		return
+	}
+	bind_val[s] = v
+	bind_has[s] = 1
+	join(r, n, pos + 1)
+	delete bind_has[s]
+}
+
+# The result of the aggregate at literal i for the current values of its
+# shared slots, folding its group the first time.  An encoded value holds no
+# SUBSEP, so the key spells one binding only.
+function agg_value(r, i,   a, key, k) {
+	a = lit_agg[r, i]
+	key = a
+	for (k = 1; k <= agg_shared_n[a]; k++)
+		key = key SUBSEP bind_val[agg_shared[a, k]]
+	if (key in agg_memo) {
+		stat_memo_hits++
+		return agg_memo[key]
+	}
+	grow(agg_memo, key, agg_fold(r, i, a))
+	return agg_memo[key]
+}
+
+# Folds the group of aggregate a, written at literal i: its encoded result,
+# or "" for none.  The atom binds at a depth past every position of the
+# body's plan, so undoing a tuple's bindings never touches the join's.  A
+# source of one row is read before anything else runs, as in join(), so no
+# other lookup can overwrite found_row first.
+function agg_fold(r, i, a,   p, j, t, depth, source, c) {
+	stat_folds++
+	agg_count = 0
+	agg_low = agg_mid = agg_high = 0
+	agg_best = ""
+	agg_bytes = 0
+	p = rule_lit_pred[r, agg_atom[a]]
+	depth = rule_body_n[r] + 1
+	source = index_source(r, agg_atom[a], p)
+	c = source_count(source, p)
+	for (j = 1; j <= c; j++) {
+		t = source_tuple(source, p, j)
+		stat_tuple_scans++
+		step_take()
+		if (match_tuple(r, agg_atom[a], t, depth) && group_holds(r, a))
+			agg_add(r, i, a, agg_var[a] ? bind_val[agg_var[a]] : "")
+		unbind(depth)
+	}
+	return agg_result(r, i, a)
+}
+
+# Whether every other literal of group a holds for the tuple just matched,
+# in the order check_group() fixed.
+function group_holds(r, a,   j, f) {
+	for (j = 1; j <= agg_f_n[a]; j++) {
+		f = agg_f[a, j]
+		if (rule_lit_kind[r, f] == 2) {
+			if (!eval_negation(r, f))
+				return 0
+		} else if (!eval_compare(r, f)) {
+			return 0
+		}
+	}
+	return 1
+}
+
+# Adds value v, the reducer's variable for the tuple just matched, to the
+# fold of aggregate a; count has no variable and reads only the count.
+function agg_add(r, i, a, v,   fn) {
+	agg_count++
+	fn = agg_fn[a]
+	if (fn == "sum") {
+		agg_sum_add(r, i, v)
+	} else if (fn == "join") {
+		agg_bytes += byte_count(value_text(v))
+		if (agg_count > 1)
+			agg_bytes += byte_count(agg_sep[a])
+		if (agg_bytes > TEXT_LIMIT)
+			agg_fail(r, i, "string longer than " TEXT_LIMIT " bytes")
+		# The values a join holds for its sort are charged as a
+		# query's rows are, a cell and the value's bytes each; a
+		# fold runs once per memo key under both engines, so this
+		# too is the same whichever engine runs.
+		agg_item[agg_count] = v
+		charge(1, length(agg_item[agg_count]))
+		sort_order_agg[agg_count] = agg_count
+		agg_rank[agg_count, 1] = value_rank(v)
+		agg_key[agg_count, 1] = value_key(v)
+	} else if (fn == "min") {
+		if (agg_best == "" || value_cmp(v, agg_best) < 0)
+			agg_best = v
+	} else if (fn == "max") {
+		if (agg_best == "" || value_cmp(v, agg_best) > 0)
+			agg_best = v
+	}
+}
+
+# A sum must be exact and must not depend on the order the tuples come in,
+# so no partial sum may round, though one may pass 2^53 on its way to a
+# total within range.  Each value x, an exact integer, is split into limbs
+# of base SUM_LIMB = 2^26, x = c * 2^52 + h * 2^26 + l with h and l in
+# [0, 2^26), and the limbs are added apart, a carry moving up after each
+# addition.  agg_low and agg_mid then stay below 2^26 and agg_high grows by
+# at most 3 a tuple, so every limb is exact; only the total is checked
+# against the exact range (agg_result()).
+function agg_sum_add(r, i, v,   why, x, c, h, l) {
+	why = int_problem(v)
+	if (why != "")
+		agg_fail(r, i, "operand of sum" why)
+	x = substr(v, 3) + 0
+	h = floor_div(x, SUM_LIMB)
+	l = x - h * SUM_LIMB
+	c = floor_div(h, SUM_LIMB)
+	h -= c * SUM_LIMB
+	agg_low += l
+	agg_mid += h
+	agg_high += c
+	c = floor_div(agg_low, SUM_LIMB)
+	agg_low -= c * SUM_LIMB
+	agg_mid += c
+	c = floor_div(agg_mid, SUM_LIMB)
+	agg_mid -= c * SUM_LIMB
+	agg_high += c
+}
+
+# x / d rounded down, for an exact integer x and a power of two d, where
+# x / d is itself exact; int() truncates toward zero instead.
+function floor_div(x, d,   q) {
+	q = int(x / d)
+	if (q * d > x)
+		q--
+	return q
+}
+
+# The fold's result once every tuple is in.  A sum's total is exact while
+# agg_high is within [-2, 1], and beyond that its magnitude reaches 2^53,
+# however it rounds, so int_exact() decides it either way.
+function agg_result(r, i, a,   fn, total, k, text) {
+	fn = agg_fn[a]
+	if (fn == "count")
+		return value_encode("n", agg_count)
+	if (fn == "min" || fn == "max")
+		return agg_best
+	if (fn == "sum") {
+		total = agg_mid * SUM_LIMB + agg_low
+		total += agg_high * SUM_LIMB * SUM_LIMB
+		if (!int_exact(total))
+			agg_fail(r, i, "sum leaves the exact integer range")
+		return value_encode("n", total + 0)
+	}
+	rows_sort(sort_order_agg, agg_rank, agg_key, agg_count, 1)
+	text = ""
+	for (k = 1; k <= agg_count; k++)
+		text = text (k > 1 ? agg_sep[a] : "") \
+			value_text(agg_item[sort_order_agg[k]])
+	array_clear(agg_item)
+	array_clear(sort_order_agg)
+	array_clear(agg_rank)
+	array_clear(agg_key)
+	array_clear(merge_tmp)
+	return value_encode("q", text)
+}
+
+# A fold that fails stops the run at its aggregate, literal i.  Whether it
+# fails depends on the group's tuples alone, not on their order or the
+# engine: a sum on its operands and its total, and a join on its length,
+# which only grows.  But a sum stops at the first bad operand it meets, in
+# the order the tuples are stored, which the engines differ on, so when
+# several are bad, which one is named may depend on the engine.
+function agg_fail(r, i, msg) {
+	die(source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
+		"error: " msg)
+}
+
 # -------------------------------------------------------------- failures ---
 #
 # A failure stops the run at the first binding that fails, like any other
-# error, at the operator that failed: step j of expression e.  Both engines fail on the same programs,
+# error, at the operator that failed: step j of expression e, or at an
+# aggregate (agg_fail()).  Both engines fail on the same programs,
 # because a fallible literal runs last in its body (see plan_rule), but they
 # reach bindings in different orders, so when several bindings fail, which
 # one is reported may depend on the engine and on -I.
@@ -2943,7 +3472,7 @@ function constraint_check(r,   rows, i) {
 			violation_print(r, 0)
 		return query_rows > 0
 	}
-	rows_sort(found_n, rule_head_arity[r])
+	rows_sort(sort_order, sort_rank, sort_key, found_n, rule_head_arity[r])
 	for (i = 1; i <= found_n; i++)
 		violation_print(r, sort_order[i])
 	rows = found_n
@@ -3029,7 +3558,8 @@ function query_run(r,   i) {
 	# Each query is sorted on its own, so the blank-line-separated blocks
 	# stay intact.
 	if (found_keep) {
-		rows_sort(found_n, rule_head_arity[r])
+		rows_sort(sort_order, sort_rank, sort_key, found_n,
+			rule_head_arity[r])
 		for (i = 1; i <= found_n; i++)
 			row_print(found_format(sort_order[i], rule_head_arity[r]))
 		found_clear()
@@ -3129,10 +3659,12 @@ function found_clear() {
 #
 # POSIX awk has no sort function, so rows_sort() is a bottom-up merge sort
 # over row numbers: O(n log n) comparisons, each a step against the step
-# limit, and no recursion for a large result to drive deep.  It sorts
-# whatever sits in sort_rank[] and sort_key[], one rank and one key per
-# column, worked out once per row rather than at every comparison; the
-# relation dump sorts its lines through it too, each line one text column.
+# limit, and no recursion for a large result to drive deep.  It sorts rows
+# by the ranks and keys its caller passes, one per column, worked out once
+# per row rather than at every comparison: a query's or a constraint's in
+# sort_rank[] and sort_key[]; the relation dump's lines, each one text
+# column; and the values of a join aggregate, which may fold while a query
+# holds its rows there, so it passes arrays of its own.
 
 # Keeps the current row, with its values' ranks and keys.
 # A row is charged once, as a stored tuple is, for all its columns.
@@ -3149,11 +3681,11 @@ function found_add(r, n,   k, v, bytes) {
 	charge(1, bytes)
 }
 
-# Puts the row numbers 1 to n into sort_order[] in the order of their
-# columns 1 to width.
-function rows_sort(n, width,   run, lo, mid, hi, i, j, k) {
+# Puts the row numbers 1 to n into order[] in the order of their columns 1
+# to width, by rank[row, column] and key[row, column].
+function rows_sort(order, rank, key, n, width,   run, lo, mid, hi, i, j, k) {
 	for (i = 1; i <= n; i++)
-		sort_order[i] = i
+		order[i] = i
 	# Merge neighbouring sorted runs of length run into runs twice as long,
 	# until one run holds everything.  [lo, mid) and [mid, hi] are the two
 	# runs being merged.
@@ -3168,27 +3700,26 @@ function rows_sort(n, width,   run, lo, mid, hi, i, j, k) {
 			for (k = lo; k <= hi; k++) {
 				# Take from the right run only when its head is
 				# strictly smaller, which keeps the sort stable.
-				if (j <= hi && (i >= mid ||
-				    rows_cmp(sort_order[j], sort_order[i], width) < 0)) {
-					merge_tmp[k] = sort_order[j]
+				if (j <= hi && (i >= mid || rows_cmp(rank, key,
+				    order[j], order[i], width) < 0)) {
+					merge_tmp[k] = order[j]
 					j++
 				} else {
-					merge_tmp[k] = sort_order[i]
+					merge_tmp[k] = order[i]
 					i++
 				}
 			}
 			for (k = lo; k <= hi; k++)
-				sort_order[k] = merge_tmp[k]
+				order[k] = merge_tmp[k]
 		}
 	}
 }
 
 # Negative, zero or positive as row a sorts before, with or after row b.
-function rows_cmp(a, b, width,   k, order) {
+function rows_cmp(rank, key, a, b, width,   k, order) {
 	step_take()
 	for (k = 1; k <= width; k++) {
-		order = key_cmp(sort_rank[a, k], sort_key[a, k],
-			sort_rank[b, k], sort_key[b, k])
+		order = key_cmp(rank[a, k], key[a, k], rank[b, k], key[b, k])
 		if (order != 0)
 			return order
 	}
@@ -3394,7 +3925,7 @@ function dump_relations(   p, k, a, t, line, n, i) {
 			n = dump_add(n, line)
 		}
 	}
-	rows_sort(n, 1)
+	rows_sort(sort_order, sort_rank, sort_key, n, 1)
 	for (i = 1; i <= n; i++)
 		output_add(sort_key[sort_order[i], 1])
 	sort_clear()
@@ -3446,6 +3977,8 @@ function print_stats(   p) {
 		note(stat_projections " projection(s) built")
 	if (stat_indexes > 0)
 		note(stat_indexes " index(es) built")
+	if (stat_folds > 0)
+		note(stat_folds " fold(s), " stat_memo_hits " memo hit(s)")
 	# Relation sizes and strata are per predicate and grow with the program,
 	# so they are held back until -v -v.  Predicates come out in order of
 	# first appearance, which is stable for a given source.  The tuple count

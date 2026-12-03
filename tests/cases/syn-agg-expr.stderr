@@ -1,0 +1,1 @@
+syn-agg-expr.dl:3:17: syntax error: an aggregate stands only alone after 'V =', as in 'N = count { p(X) }'

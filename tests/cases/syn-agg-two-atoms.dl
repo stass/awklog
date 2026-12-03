@@ -1,0 +1,4 @@
+% Two atoms in one group are refused too.
+takes(ann, algebra). course(algebra).
+n(N) :- N = count { takes(_, C), course(C) }.
+n(N)?

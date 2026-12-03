@@ -1,0 +1,5 @@
+% The aggregated variable belongs to the group: one bound outside the
+% braces would have one value for the whole group.
+pay(ann, 3).
+n(P, S) :- pay(P, X), S = sum(X) { pay(P, X) }.
+n(P, S)?

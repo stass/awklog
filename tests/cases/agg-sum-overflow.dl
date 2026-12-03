@@ -1,0 +1,6 @@
+% A total beyond 2^53 - 1 stops the run at the aggregate, in whatever order
+% the rows are added.
+v(9007199254740991). v(-1). v(2).
+w(X) :- v(X).
+total(S) :- S = sum(X) { w(X) }.
+total(S)?

@@ -1,0 +1,4 @@
+% The braces must close.
+takes(ann, algebra).
+n(N) :- N = count { takes(_, _).
+n(N)?

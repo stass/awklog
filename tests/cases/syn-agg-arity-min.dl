@@ -1,0 +1,5 @@
+% With braces after it, min is the aggregate, which takes one argument,
+% not the text function, which takes two.
+pay(ann, 3).
+n(M) :- M = min(P, X) { pay(P, X) }.
+n(M)?

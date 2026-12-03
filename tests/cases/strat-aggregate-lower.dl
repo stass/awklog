@@ -1,0 +1,7 @@
+% An aggregate puts its rule a stratum above the relation it reads, as a
+% negation does; -v -v shows the strata.
+edge(a, b). edge(b, c).
+path(X, Y) :- edge(X, Y).
+path(X, Z) :- path(X, Y), edge(Y, Z).
+paths(N) :- N = count { path(_, _) }.
+paths(N)?

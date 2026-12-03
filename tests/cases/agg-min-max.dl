@@ -1,0 +1,17 @@
+% min and max take the order comparisons use, so they apply to any values.
+% Over no rows there is no value, and the binding is dropped: chemistry has
+% no row in first/2 or last/2.
+course(algebra). course(biology). course(chemistry).
+takes(ann, algebra). takes(bob, algebra). takes(cid, biology).
+score(algebra, 70). score(algebra, 95). score(biology, 88).
+first(C, P) :- course(C), P = min(X) { takes(X, C) }.
+best(C, S) :- course(C), S = max(X) { score(C, X) }.
+first(C, P)?
+best(C, S)?
+% The braces tell the aggregate from the two-argument text function of the
+% same name: min(A, B) with no braces after it is a call.
+lower(C, M) :- best(C, S), M = min(S, 90).
+lower(C, M)?
+% Mixed types: an integer sorts before a symbol, a symbol before a string.
+tag(1, 7). tag(1, x). tag(1, "a").
+M = min(V) { tag(1, V) }, N = max(V) { tag(1, V) }?

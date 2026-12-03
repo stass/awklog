@@ -1,0 +1,4 @@
+% count takes no argument.
+takes(ann, algebra).
+n(N) :- N = count(P) { takes(P, _) }.
+n(N)?

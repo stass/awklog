@@ -1,0 +1,4 @@
+% Nor with an operator after its braces.
+takes(ann, algebra).
+n(N) :- N = count { takes(_, _) } * 2.
+n(N)?

@@ -1,0 +1,17 @@
+% A fold whose atom has bound arguments reads only the matching rows,
+% through the index a join would use, or the whole relation under -I; the
+% results are the same either way.  C is shared, so each course's count
+% reads that course's rows of takes; the constant term reads the rows of
+% one term; a course nobody takes reads none and counts 0.
+course(algebra). course(biology). course(chemistry).
+takes(ann, algebra, fall). takes(bob, algebra, fall).
+takes(cid, algebra, spring). takes(ann, biology, spring).
+takes(dan, biology, fall). takes(eve, algebra, fall).
+size(C, N) :- course(C), N = count { takes(_, C, _) }.
+fall(C, N) :- course(C), N = count { takes(_, C, fall) }.
+first(C, P) :- course(C), P = min(Q) { takes(Q, C, T), T != spring }.
+both(P, N) :- takes(P, _, _), N = count { takes(P, C, _), C != chemistry }.
+size(C, N)?
+fall(C, N)?
+first(C, P)?
+both(P, N)?

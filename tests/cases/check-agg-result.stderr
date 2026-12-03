@@ -1,0 +1,1 @@
+check-agg-result.dl:3:9: error: the result 'N' of an aggregate occurs inside its braces

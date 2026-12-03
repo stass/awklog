@@ -1,0 +1,6 @@
+% A relation counted inside its own definition has no stratum to be
+% complete in: recursion through an aggregate is rejected like recursion
+% through negation.
+edge(a, b).
+deg(X, N) :- edge(X, _), N = count { deg(_, _) }.
+deg(X, N)?

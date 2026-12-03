@@ -1,0 +1,4 @@
+% The separator of join is a string.
+takes(ann, algebra).
+n(L) :- L = join(P, comma) { takes(P, _) }.
+n(L)?

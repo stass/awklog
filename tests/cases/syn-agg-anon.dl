@@ -1,0 +1,4 @@
+% The aggregated term is a named variable.
+pay(ann, 3).
+n(N) :- N = sum(_) { pay(_, _) }.
+n(N)?

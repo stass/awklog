@@ -1,0 +1,1 @@
+syn-agg-result-anon.dl:3:7: syntax error: an aggregate's result must be a named variable, not _

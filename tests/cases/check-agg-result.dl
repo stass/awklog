@@ -1,0 +1,4 @@
+% The result of an aggregate cannot be one of its own group's variables.
+pay(ann, 3).
+n(N) :- N = count { pay(_, N) }.
+n(N)?

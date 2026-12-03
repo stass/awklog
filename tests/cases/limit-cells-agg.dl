@@ -1,0 +1,7 @@
+% Each fold's result is kept for the run, one cell per aggregate and set of
+% shared values, so the counts below take one cell per person on top of the
+% stored rows.
+person(ann). person(bob). person(cid). person(dan).
+knows(ann, bob).
+friends(X, N) :- person(X), N = count { knows(X, _) }.
+friends(ann, N)?

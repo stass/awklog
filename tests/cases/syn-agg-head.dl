@@ -1,0 +1,3 @@
+% An aggregate is a body literal, never a head.
+takes(ann, algebra).
+N = count { takes(_, _) } :- takes(_, _).

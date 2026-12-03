@@ -1,0 +1,4 @@
+% Aggregates do not nest.
+takes(ann, algebra).
+n(N) :- N = count { takes(P, _), M = count { takes(P, _) } }.
+n(N)?

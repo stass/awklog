@@ -1,0 +1,4 @@
+% The braces hold exactly one positive atom.
+takes(ann, algebra).
+n(N) :- N = count { not takes(ann, _) }.
+n(N)?

@@ -1,0 +1,7 @@
+% Every row a fold examines is a step.  Here the shared X is bound only in
+% a filter, not in the atom, so each of the four people's counts scans all
+% sixteen rows of knows/2, 64 steps in all.
+person(ann). person(bob). person(cid). person(dan).
+knows(X, Y) :- person(X), person(Y).
+others(X, N) :- person(X), N = count { knows(Y, _), Y != X }.
+others(ann, N)?

@@ -1,0 +1,1 @@
+syn-agg-two-atoms.dl:3:9: syntax error: an aggregate's braces hold exactly one positive atom, not 2

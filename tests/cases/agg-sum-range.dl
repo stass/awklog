@@ -1,0 +1,8 @@
+% A sum is exact, and only its total must lie within +/-(2^53 - 1): the
+% partial sums may pass 2^53 in whatever order the rows come, here derived
+% so that the engines store them in different orders.
+v(9007199254740991). v(9007199254740990). v(-9007199254740991).
+v(-9007199254740990). v(5).
+w(X) :- v(X).
+total(S) :- S = sum(X) { w(X) }.
+total(S)?

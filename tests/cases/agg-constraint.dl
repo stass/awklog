@@ -1,0 +1,7 @@
+% A constraint over a count: the course over its limit is reported.
+course(algebra). course(biology).
+takes(ann, algebra). takes(bob, algebra). takes(cid, algebra).
+takes(ann, biology).
+limit(algebra, 2). limit(biology, 1).
+full :: :- limit(C, M), N = count { takes(_, C) }, N > M.
+course(C)?

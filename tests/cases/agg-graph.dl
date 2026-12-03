@@ -1,0 +1,24 @@
+% Graph degree and reach.  reach/2 is recursive and derived in a lower
+% stratum, so its rows are stored in an order that differs between the
+% engines; the folds over it do not.
+edge(a, b). edge(a, c). edge(b, c). edge(c, d). edge(e, e).
+node(X) :- edge(X, _).
+node(Y) :- edge(_, Y).
+reach(X, Y) :- edge(X, Y).
+reach(X, Z) :- reach(X, Y), edge(Y, Z).
+out(X, N) :- node(X), N = count { edge(X, _) }.
+in(X, N) :- node(X), N = count { edge(_, X) }.
+% A filter inside the braces, over a local and a shared variable, and a
+% negation over a local.
+others(X, N) :- node(X), N = count { reach(X, Y), Y != X, not edge(X, Y) }.
+far(X, L) :- node(X), L = join(Y, " ") { reach(X, Y) }.
+% The result bound before the aggregate runs: then it only tests.  Here,
+% the nodes whose out-degree equals their in-degree.
+balanced(X) :- in(X, N), N = count { edge(X, _) }.
+% The same local name in two groups is two locals.
+both(X, I, O) :- node(X), I = count { edge(Y, X) }, O = count { edge(X, Y) }.
+out(X, N), in(X, M)?
+others(X, N)?
+far(X, L)?
+balanced(X)?
+both(X, I, O)?

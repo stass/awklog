@@ -1,0 +1,8 @@
+% An aggregate in a query and in a constraint.  A query's columns are the
+% named variables outside the braces only; P and K stay inside.
+course(algebra). course(biology).
+takes(ann, algebra). takes(bob, algebra). takes(ann, biology).
+limit(algebra, 2). limit(biology, 1).
+:- limit(C, M), N = count { takes(_, C) }, N > M.
+course(C), N = count { takes(P, C) }, K = 1, N > K?
+N = count { takes(ann, _) }?

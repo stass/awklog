@@ -1,0 +1,11 @@
+% A fold counts matched rows, not distinct values: ann and bob both earn
+% 4 credits in algebra, and the sum takes both.  A course with no rows sums
+% to 0.
+course(algebra). course(biology). course(chemistry).
+credits(ann, algebra, 4). credits(bob, algebra, 4). credits(cid, algebra, -1).
+credits(ann, biology, 6).
+total(C, S) :- course(C), S = sum(K) { credits(_, C, K) }.
+% Two variables shared with the body: the student and the course.
+own(P, C, S) :- credits(P, C, _), S = sum(K) { credits(P, C, K) }.
+total(C, S)?
+own(P, C, S)?

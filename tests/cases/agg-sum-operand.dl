@@ -1,0 +1,4 @@
+% sum takes integers only; a symbol in the group stops the run.
+pay(ann, 10). pay(bob, none).
+total(S) :- S = sum(X) { pay(_, X) }.
+total(S)?

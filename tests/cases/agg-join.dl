@@ -1,0 +1,15 @@
+% join joins the texts of its values, in the order comparisons use and -s
+% sorts by, not in the order rows are stored or derived, so the text is the
+% same under every engine: integers, then symbols, then strings.  A value
+% that two rows give is repeated.  A group with no rows joins to "".
+course(algebra). course(biology). course(chemistry).
+takes(cid, algebra). takes(ann, algebra). takes(bob, algebra).
+room(algebra, "b12"). room(algebra, 7). room(algebra, hall). room(algebra, 10).
+grade(ann, algebra, 3). grade(bob, algebra, 3). grade(cid, algebra, 1).
+enrolled(P, C) :- takes(P, C).
+roster(C, L) :- course(C), L = join(P, ", ") { enrolled(P, C) }.
+rooms(C, L) :- course(C), L = join(R, "|") { room(C, R) }.
+grades(C, L) :- course(C), L = join(G, "") { grade(_, C, G) }.
+roster(C, L)?
+rooms(C, L)?
+grades(C, L)?

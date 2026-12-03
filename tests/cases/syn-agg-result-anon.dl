@@ -1,0 +1,4 @@
+% The result of an aggregate is a named variable.
+takes(ann, algebra).
+ok :- _ = count { takes(_, _) }.
+ok?

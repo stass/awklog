@@ -1,0 +1,1 @@
+syn-agg-nested.dl:3:34: syntax error: an aggregate may not stand inside another one's braces

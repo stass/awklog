@@ -1,0 +1,4 @@
+% sum takes one argument.
+pay(ann, 3).
+n(N) :- N = sum { pay(_, _) }.
+n(N)?
