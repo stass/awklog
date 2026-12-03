@@ -1,0 +1,1 @@
+decl-domain-cycle.dl:2:12: error: domain cycle through b

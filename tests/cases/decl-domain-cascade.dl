@@ -1,0 +1,10 @@
+% A domain of a domain: each declaration checks its own link, and the
+% violations of one check point come in declaration order.  enrolled is
+% checked against student alone, so cy, a person but not a student, is
+% refused there, and dan, no person, at student.
+#decl person(name: symbol).
+#decl student(name: person).
+#decl enrolled(student: student, course: symbol).
+person(ann). person(cy).
+student(ann). student(dan).
+enrolled(ann, mth101). enrolled(cy, mth101). enrolled(dan, mth101).

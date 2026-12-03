@@ -1,0 +1,1 @@
+decl-domain-stop.dl:5:1: error: enrolled(bob, phy101): phy101 is not a value of course (column course)

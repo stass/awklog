@@ -1,0 +1,9 @@
+% An evaluation failure ends the run inside its stratum, before that
+% stratum's check point: the row that would violate its domain is never
+% reported.
+#decl small(n: integer).
+#decl ratio(n: small).
+small(1). small(2).
+num(4). num(0).
+ratio(R) :- num(N), R = 8 / N.
+ratio(R)?

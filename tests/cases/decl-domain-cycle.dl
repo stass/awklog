@@ -1,0 +1,3 @@
+% Domains that type each other's first columns give neither a base type.
+#decl a(x: b).
+#decl b(y: a).

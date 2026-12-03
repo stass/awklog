@@ -1,0 +1,12 @@
+% Domain membership that holds: a column typed by a declared relation takes
+% the values of that relation's first column, whatever its other columns,
+% and a domain may itself be typed by a domain.
+#decl person(name: symbol).
+#decl student(name: person).
+#decl course(code: symbol, title: string).
+#decl enrolled(student: student, course: course).
+person(ann). person(bob). person(cy).
+student(ann). student(bob).
+course(mth101, "Calculus"). course(cs101, "Programming").
+enrolled(ann, mth101). enrolled(bob, cs101). enrolled(bob, mth101).
+enrolled(S, C)?

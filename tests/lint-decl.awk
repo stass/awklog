@@ -9,10 +9,15 @@
 # planner or evaluator that read a declaration could not land unnoticed.
 # Outside those functions a decl_* function may be called only where the
 # table in BEGIN allows it: parsing a #decl, attaching the declarations
-# once the program is read, and the -v statistics.
+# once the program is read, filing the domain checks under their check
+# points and running them at each, which can only stop the run, and the
+# -v statistics.
 
 BEGIN {
 	may_call["END", "decl_resolve"] = 1
+	may_call["END", "decl_plan"] = 1
+	may_call["END", "decl_point"] = 1
+	may_call["evaluate", "decl_point"] = 1
 	may_call["parse_statement", "decl_parse"] = 1
 	may_call["print_stats", "decl_stats"] = 1
 	may_call["print_stats", "decl_mark"] = 1

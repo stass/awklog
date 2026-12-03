@@ -1,0 +1,14 @@
+% Under -c the facts are still checked against domains that hold only
+% facts, before stratum 0; a derived domain's check needs evaluation, so
+% -c passes reach(c), which decl-domain-derived refuses.
+#decl course(code: symbol).
+#decl enrolled(student: symbol, course: course).
+#decl node(name: symbol).
+#decl reach(name: node).
+course(mth101).
+enrolled(ann, mth101). enrolled(bob, phy101).
+node(a). node(b).
+edge(a, b). edge(b, c).
+reach(a).
+reach(Y) :- reach(X), edge(X, Y).
+reach(X)?

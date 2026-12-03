@@ -1,0 +1,11 @@
+% Inside braces a constant outside the domain only leaves the group empty,
+% which an aggregate accepts: a warning, in an atom and in an =, and the
+% count is 0.
+#decl course(code: symbol).
+#decl enrolled(student: symbol, course: course).
+course(mth101). course(cs101).
+enrolled(ann, mth101).
+n(N) :- N = count { enrolled(_, phy101) }.
+m(S, N) :- enrolled(S, _), N = count { enrolled(S, C), C = phy101 }.
+n(N)?
+m(S, N)?

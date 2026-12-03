@@ -355,7 +355,19 @@ constraints in a program may share a label. A label may stand only before
 ```
 
 A column's type is `integer` (any integer the language accepts), an
-interval `lo..hi` of integers, bounds included, `symbol` or `string`. A
+interval `lo..hi` of integers, bounds included, `symbol`, `string`, or the
+name of a declared relation, a *domain*: the column then holds only values
+of that relation's first column.
+
+```prolog
+#decl student(name: symbol).
+#decl course(code: symbol, title: string).
+#decl enrolled(student: student, course: course).
+```
+
+Here `enrolled(ann, phy101)` is refused unless `course/2` has a row for
+`phy101`. A domain-typed column takes the base type of the domain's first
+column, followed through domains if that column names one in turn. A
 column name is any word, capitalized or not (`#decl edge(From: symbol, To:
 symbol).`). A declaration always has parentheses, even with no columns. It applies to the
 predicate of its name and arity, and only declared relations are checked:
@@ -367,12 +379,17 @@ a predicate or a symbol.
 
 Each declaration is checked as it is read: a relation is declared at most
 once, whatever the arity (`relation status is declared twice`); its column
-names are distinct (`column name repeats: task`); a type is one of the four
-(`unknown type int: a column holds integer, symbol, string or an interval
-lo..hi`); an interval is not empty (`empty interval 100..0`) and its bounds
+names are distinct (`column name repeats: task`); an interval is not empty (`empty interval 100..0`) and its bounds
 are within ±(2⁵³ − 1), so that comparing a value with them is exact
 (`interval bound outside the exact integer range`).
-Once the whole program is read, a declaration whose name the program uses
+Once the whole program is read, a type other than `integer`, `symbol`,
+`string` or an interval must name a declared relation, which may be
+declared further on (`unknown type int: a column holds integer,
+symbol, string, an interval lo..hi or the values of a declared relation`)
+that has a column (`ready has no columns, so it cannot be a domain`), and
+first columns typed by domains do not go round in a circle (`domain cycle
+through course`); a later column may name its own relation, as in `#decl
+employee(name: symbol, manager: employee).` A declaration whose name the program uses
 only at another arity is an error, since it would check nothing (`priority
 is declared with 2 column(s), but the program uses priority/3`). A
 declaration whose name nothing uses is no error, and a declaration defines
@@ -400,7 +417,10 @@ symbols`), and so is a constant compared by `=` with a variable that a
 declared column types. In a negated atom, or compared by `!=`, such a
 constant makes the literal always true rather than never: that is a
 warning (`the symbol old can never match column years of age/2, which holds
-integers, so the literal is always true`), and an error under `-W`. A
+integers, so the literal is always true`), and an error under `-W`.
+Inside an aggregate's braces such a constant, in an atom or an `=`, only
+leaves the group empty, which an aggregate accepts: a warning too (`...,
+so the group is always empty`). A
 variable that declared columns of positive atoms
 or of the head give two types is an error too (`variable 'S' can never match:
 column state of status/2 holds symbols, column level of priority/2 holds
@@ -409,6 +429,41 @@ or an aggregate never does. Inside an aggregate's braces, a shared variable
 keeps the type the rest of the body gives it, but the group's own atom never
 types one, since an aggregate succeeds on an empty group too. An interval
 is not checked here: a constant outside it simply never matches.
+
+**At its check point**, each row of a relation with domain-typed columns is
+looked up in its domains. That needs the relation and its domains complete,
+so these checks are interleaved with the strata: a declaration's check
+point is the latest of the points at which its relation and its domains are
+complete, which for a relation without rules is before stratum 0, and
+otherwise the end of its stratum. A relation of facts over a derived domain
+is therefore checked only once the domain is derived. A row outside a domain
+is reported at the declaration, once per column, quoting the row:
+
+```text
+school.dl:3:1: error: enrolled(bob, phy101): phy101 is not a value of course (column course)
+```
+
+Like violated constraints, every violation due at a check point is
+reported, declarations in source order and the rows of each in the `-s`
+order, so the report is the same under either evaluator; the run then
+stops with status 1, runs no later stratum, constraint or query, and prints
+no query row (the relation dump still shows what was computed). A domain
+only bounds what the column may hold, so a later column may name its own
+relation, and each link of a chain of domains is checked by its own
+declaration. An evaluation failure in a stratum stops the run there, before
+that stratum's check point. `-c` evaluates nothing, so it runs only the
+checks due before stratum 0: facts over domains that hold only facts.
+
+A constant written in a domain-typed column, or compared by `=` or `!=`
+with a variable such a column types, is looked up in the domain at the
+domain's own check point, under `-c` too for a domain that holds only
+facts. One that is not a value of the domain is an error where the literal
+could never match (`the symbol mht101 can never match column course of
+enrolled/2, which holds values of course`), the always-true warning in
+a negated atom or a `!=`, and the always-empty warning inside an
+aggregate's braces. In a head it is an error, since the rule would derive
+a row the declaration refuses (`the rule derives seen(d, X), but d is not
+a value of reach (column name of seen/2)`).
 
 A declaration adds no rule and no fact, so deleting the declarations from a
 program that runs leaves its result unchanged. `-v` counts declarations and
@@ -808,6 +863,15 @@ the same program costs the number of courses times the size of `takes`.
 The result is kept for the rest of the run, one cell each, so a set of
 values met again costs one lookup.
 
+A domain check reads every row of its declared relation once, at the
+check point, and looks each domain-typed value up in the domain: one
+lookup of the row for a domain of one column, else one in the domain's
+projection onto its first column, built at the first lookup and kept for
+the rest of the run at one cell per distinct value. So the checks cost
+about one scan of each relation with a domain-typed column and at most one
+projection per domain. The rows are sorted only when some violate,
+to report them in the `-s` order.
+
 The join recurses once per body literal, so a statement (a rule body, a
 query or a constraint) holds at most 256 literals, those inside an
 aggregate's braces included: `statement longer than 256 literals`. An expression holds at most 128 steps, each operand, operator and
@@ -976,7 +1040,10 @@ with the file and line number each came from. All the real work happens in
 5. **Evaluate** one stratum at a time, lowest first. Lower strata are
    complete and never change while a higher one runs, which is what makes
    `not` and aggregates well defined. The first binding whose expression fails stops the
-   run.
+   run. The domain checks are interleaved with the strata: those due before
+   stratum 0 run first, and after each stratum's fixpoint those of the
+   declarations whose relation and domains it completed. Violations at a
+   check point are all reported and stop evaluation there.
 6. **Check constraints** against the finished relations, in source order.
    Each runs like a query, keeping and sorting its rows; if any constraint
    has a row, they are all reported and the run fails here.
@@ -1002,15 +1069,20 @@ numbers are written with `%d`, or with `%.17g` beyond 2⁵³, rather than
 leaving the spelling to the host awk.
 
 **Declarations steer nothing.** The one function that stores a tuple checks
-a new row of a declared relation against its column types first, and the
-static checks read declared columns; nothing that plans or evaluates reads
-a declaration, and `make lint` checks that only the store and functions
+a new row of a declared relation against its column types first, the
+static checks read declared columns, and the domain checks run at check
+points between the strata; nothing that plans or evaluates reads a
+declaration, and `make lint` checks that only the store and functions
 named `decl_*` or `static_*` do, and that a `decl_*` function is called
-elsewhere only to parse a declaration, attach it and report `-v`
-statistics. Each of these can only refuse or report, so deleting a
-declaration can only remove an error or a warning. A row is checked once,
-when it is first stored, so the check costs the same under either evaluator
-and is not charged against `-L` or `-S` beyond the row itself.
+elsewhere only to parse a declaration, attach it, run a check point and
+report `-v` statistics. Each of these can only refuse or report, so
+deleting a declaration can only remove an error or a warning. A row's base
+type is checked once, when it is first stored, so the check costs the same
+under either evaluator and is not charged against `-L` or `-S` beyond the
+row itself. A domain check reads complete relations only, so it sees the
+same rows under either evaluator; it looks values up in the domain's
+projection onto its first column, which is built and charged like a
+negation's, once, and then shared with any negation that needs it.
 
 **Joins.** A rule body is evaluated by a recursive nested loop over one
 shared set of variable bindings. Each level scans the relation for its

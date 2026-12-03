@@ -1,0 +1,2 @@
+decl-static-group-constant.dl:8:21: warning: the integer 101 can never match column course of takes/2, which holds symbols, so the group is always empty
+decl-static-group-constant.dl:9:50: warning: the symbol high can never match column score of grade/2, which holds integers, so the group is always empty

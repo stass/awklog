@@ -1,0 +1,4 @@
+% A declared domain that no statement names is empty, so no value is in it.
+#decl course(code: symbol).
+#decl enrolled(student: symbol, course: course).
+enrolled(ann, mth101).

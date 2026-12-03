@@ -1,0 +1,9 @@
+% A derived row outside its domain is reported once its relation is
+% complete, at the end of its stratum.
+#decl node(name: symbol).
+#decl reach(name: node).
+node(a). node(b).
+edge(a, b). edge(b, c).
+reach(a).
+reach(Y) :- reach(X), edge(X, Y).
+reach(X)?

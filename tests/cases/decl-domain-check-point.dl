@@ -1,0 +1,9 @@
+% A relation of facts over a derived domain is checked once the domain is
+% complete, not before stratum 0, where node would still be empty.
+#decl node(name: symbol).
+#decl start(name: node).
+edge(a, b).
+node(X) :- edge(X, _).
+node(Y) :- edge(_, Y).
+start(a).
+start(X)?

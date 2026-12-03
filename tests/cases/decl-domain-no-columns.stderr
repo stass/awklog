@@ -1,0 +1,1 @@
+decl-domain-no-columns.dl:4:18: error: ready has no columns, so it cannot be a domain

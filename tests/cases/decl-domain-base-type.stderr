@@ -1,0 +1,1 @@
+decl-domain-base-type.dl:6:1: error: reg(pc, wide): column bits holds integers, not the symbol wide

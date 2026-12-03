@@ -1,0 +1,1 @@
+decl-domain-constant-derived.dl:9:8: error: the symbol d can never match column name of seen/1, which holds values of reach

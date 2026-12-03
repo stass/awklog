@@ -1,0 +1,3 @@
+% A later column may name its own relation: every manager is an employee.
+#decl employee(name: symbol, manager: employee).
+employee(ann, ann). employee(bob, ann). employee(cy, dan).

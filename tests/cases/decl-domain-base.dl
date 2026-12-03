@@ -1,0 +1,9 @@
+% Integer and string domains: a domain-typed column takes the base type of
+% its domain's first column, and membership compares values of that type.
+#decl width(bits: 8..64).
+#decl title(text: string).
+#decl reg(name: symbol, bits: width, title: title).
+width(8). width(32).
+title("a counter"). title("the base").
+reg(pc, 32, "a counter"). reg(sp, 8, "the base").
+reg(N, B, T)?

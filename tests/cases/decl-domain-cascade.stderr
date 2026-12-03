@@ -1,0 +1,2 @@
+decl-domain-cascade.dl:6:1: error: student(dan): dan is not a value of person (column name)
+decl-domain-cascade.dl:7:1: error: enrolled(cy, mth101): cy is not a value of student (column student)

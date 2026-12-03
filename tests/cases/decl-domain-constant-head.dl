@@ -1,0 +1,10 @@
+% A constant in a domain-typed head column that is not a value of the
+% domain makes the rule derive a row its declaration refuses: an error,
+% reported once the domain is complete.
+#decl reach(name: symbol).
+#decl seen(name: reach, by: symbol).
+edge(a, b). edge(b, c).
+reach(a).
+reach(Y) :- reach(X), edge(X, Y).
+seen(d, X) :- reach(X).
+seen(X, Y)?

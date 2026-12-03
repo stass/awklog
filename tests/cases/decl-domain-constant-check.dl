@@ -1,0 +1,9 @@
+% decl-domain-constant-never under -c: the constants of domains that hold
+% only facts are checked before stratum 0, which -c still runs.
+#decl course(code: symbol).
+#decl enrolled(student: symbol, course: course).
+course(mth101). course(cs101).
+enrolled(ann, mth101).
+late(S) :- enrolled(S, C), C = mht101.
+odd :: :- enrolled(_, cs102).
+late(S)?

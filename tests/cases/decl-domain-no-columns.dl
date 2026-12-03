@@ -1,0 +1,4 @@
+% A domain lists its values in its first column, so one without columns
+% cannot be a domain.
+#decl ready().
+#decl task(name: ready).

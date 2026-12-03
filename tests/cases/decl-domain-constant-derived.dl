@@ -1,0 +1,10 @@
+% A constant in a column typed by a derived domain is looked up once the
+% domain is complete, at the end of its stratum.
+#decl reach(name: symbol).
+#decl seen(name: reach).
+edge(a, b). edge(b, c).
+reach(a).
+reach(Y) :- reach(X), edge(X, Y).
+seen(X) :- reach(X).
+far :- seen(d).
+far?

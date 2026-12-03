@@ -36,16 +36,23 @@ END {
 	load_facts()
 	check_program()
 	stratify()
+	decl_plan()
+	# A domain violation, like a violated constraint, stops evaluation and
+	# the queries, but the run still ends normally: the dump shows the
+	# relations as far as they were computed.
+	complete = decl_point(-1) == 0
 	if (!opt_check) {
-		evaluate()
-		if (run_constraints() > 0)
+		if (complete)
+			complete = evaluate()
+		if (!complete || run_constraints() > 0)
 			exit_code = 1
 		else
 			run_queries()
 		if (opt_dump)
 			dump_relations()
 		output_write()
-	}
+	} else if (!complete)
+		exit_code = 1
 	if (opt_verbose)
 		print_stats()
 	exit exit_code
@@ -1869,7 +1876,16 @@ function expect(kind, what) {
 #	decl_col_ranged[d, k]	set for an interval column, which has
 #	decl_col_lo[d, k], decl_col_hi[d, k]	its bounds; a plain integer
 #				column takes any integer
+#	decl_col_dom[d, k]	set for a column typed by a domain: the name
+#				of the declared relation whose first column
+#				lists its values
+#	decl_col_dom_where[d, k]	where that name is written
 #	decl_of[p]		the declaration of predicate p, if any
+#	decl_pred[d]		the predicate of declaration d, or 0 when no
+#				statement names it (an empty relation)
+#	decl_const_*[i]		each constant written in a domain-typed
+#				column, recorded by the static checks
+#	decl_due*[s, j]		what decl_point(s) checks (decl_plan())
 
 # declaration := "#decl" name "(" [column ("," column)*] ")" "."
 function decl_parse(query_only,   d, seen) {
@@ -1924,10 +1940,12 @@ function decl_parse_column(d, k, seen) {
 		decl_col_base[d, k] = "s"
 	else if (tok_text == "string")
 		decl_col_base[d, k] = "q"
-	else
-		die(source_where(tok_ln, tok_col), "error: unknown type " \
-			tok_text ": a column holds integer, symbol, string or " \
-			"an interval lo..hi")
+	else {
+		# A domain, which may be declared further on: its base type
+		# is known once every declaration is.
+		decl_col_dom[d, k] = tok_text
+		decl_col_dom_where[d, k] = source_where(tok_ln, tok_col)
+	}
 }
 
 # type := integer ".." integer
@@ -1959,15 +1977,21 @@ function decl_parse_bound(   v) {
 	return v
 }
 
-# Once every statement is parsed, attaches each declaration to the
-# predicate of its name and arity.  A declaration whose name the program
-# uses only at other arities would check nothing, which is a mistake in
-# the one or the other; one whose name nothing uses describes a relation
-# that is simply empty.
-function decl_resolve(   d, key, p) {
+# Once every statement is parsed, gives each domain-typed column its base
+# type and attaches each declaration to the predicate of its name and arity.
+# A declaration whose name the program uses only at other arities would
+# check nothing, which is a mistake in the one or the other; one whose name
+# nothing uses describes a relation that is simply empty.
+function decl_resolve(   d, k, key, p) {
+	for (d = 1; d <= decl_n; d++)
+		for (k = 1; k <= decl_arity[d]; k++)
+			if (((d, k) in decl_col_dom))
+				decl_col_base[d, k] = decl_domain_base(d, k)
 	for (d = 1; d <= decl_n; d++) {
 		key = decl_name[d] SUBSEP decl_arity[d]
+		decl_pred[d] = 0
 		if (key in pred_id) {
+			decl_pred[d] = pred_id[key]
 			decl_of[pred_id[key]] = d
 			continue
 		}
@@ -1978,6 +2002,28 @@ function decl_resolve(   d, key, p) {
 					" column(s), but the program uses " \
 					predicate_label(p))
 	}
+}
+
+# The base type of domain-typed column k of declaration d: that of the
+# domain's first column, followed through domains.  A chain longer than
+# there are declarations has gone round a cycle.
+function decl_domain_base(d, k,   where, name, e, steps) {
+	where = decl_col_dom_where[d, k]
+	name = decl_col_dom[d, k]
+	for (steps = 0; steps < decl_n; steps++) {
+		if (!(name in decl_by_name))
+			die(where, "error: unknown type " name ": a column holds " \
+				"integer, symbol, string, an interval lo..hi or " \
+				"the values of a declared relation")
+		e = decl_by_name[name]
+		if (decl_arity[e] == 0)
+			die(where, "error: " name " has no columns, so it cannot " \
+				"be a domain")
+		if (!((e, 1) in decl_col_dom))
+			return decl_col_base[e, 1]
+		name = decl_col_dom[e, 1]
+	}
+	die(where, "error: domain cycle through " name)
 }
 
 # Refuses a row of declaration d with a value outside its column's base type
@@ -2031,6 +2077,182 @@ function decl_base_noun(base) {
 # "column name of p/n", as the static checks name a declared column.
 function decl_column_noun(p, k) {
 	return "column " decl_col_name[decl_of[p], k] " of " predicate_label(p)
+}
+
+# A domain-typed column holds only values of its domain's first column:
+# with #decl enrolled(student: student, course: course), every course in
+# enrolled is one that course/1 lists.  That reads whole relations, so it
+# waits for the declaration's check point, the first moment its relation and
+# the domains its columns name are all complete: point -1, before stratum 0,
+# for a relation without rules, else the end of its stratum.  The checks are
+# thus interleaved with the strata, but read only relations no later
+# stratum changes, and can only stop the run.
+#
+# A row outside its domain is a fact about the data, so, as for constraints,
+# every violation due at a point is reported -- declarations in source
+# order, the rows of each in the -s order, the same under both engines --
+# and then evaluation stops.  A constant the static checks found in a
+# domain-typed column is a mistake in the program instead: it is looked up
+# once its domain is complete, and one that is not a value of it is an
+# error, or a warning where the literal is only always true or the group
+# only always empty.
+
+# Files each constant under its domain's completion point and each
+# declaration with a domain-typed column under its check point, in source
+# order, as decl_due_const[s, 1..decl_due_const_n[s]] and
+# decl_due[s, 1..decl_due_n[s]], so that a point walks only what is due
+# there.  Every count from -1 to max_stratum is set, so reading one never
+# creates an entry.
+function decl_plan(   s, i, d) {
+	for (s = -1; s <= max_stratum; s++) {
+		decl_due_const_n[s] = 0
+		decl_due_n[s] = 0
+	}
+	for (i = 1; i <= decl_const_n; i++) {
+		s = decl_relation_point(decl_const_dom[i])
+		decl_due_const[s, ++decl_due_const_n[s]] = i
+	}
+	for (d = 1; d <= decl_n; d++)
+		if (decl_has_domain(d)) {
+			s = decl_check_point(d)
+			decl_due[s, ++decl_due_n[s]] = d
+		}
+}
+
+function decl_has_domain(d,   k) {
+	for (k = 1; k <= decl_arity[d]; k++)
+		if ((d, k) in decl_col_dom)
+			return 1
+	return 0
+}
+
+# Runs the checks due at point s and returns how many rows violate their
+# domains.
+function decl_point(s,   j, violations) {
+	if (s < 0)
+		charge_at(0, -1)
+	for (j = 1; j <= decl_due_const_n[s]; j++)
+		decl_constant_check(decl_due_const[s, j])
+	violations = 0
+	for (j = 1; j <= decl_due_n[s]; j++)
+		violations += decl_members(decl_due[s, j])
+	return violations
+}
+
+# The point at which declaration d's relation is complete.
+function decl_relation_point(d,   p) {
+	p = decl_pred[d]
+	if (p in pred_has_rule)
+		return stratum[p]
+	return -1
+}
+
+# The latest completion point of declaration d's relation and of the
+# domains its columns name.  A domain's own domains need not be complete:
+# its declaration's check covers them.
+function decl_check_point(d,   point, k, e) {
+	point = decl_relation_point(d)
+	for (k = 1; k <= decl_arity[d]; k++) {
+		if (!((d, k) in decl_col_dom))
+			continue
+		e = decl_by_name[decl_col_dom[d, k]]
+		if (decl_relation_point(e) > point)
+			point = decl_relation_point(e)
+	}
+	return point
+}
+
+# Reports each row of declaration d whose domain-typed columns hold a value
+# outside the domain, once per such column, and returns how many rows did.
+# The rows are sorted only when some violate; what they hold is charged
+# already, and the run stops right after.
+function decl_members(d,   p, n, j, t, k, bad, i) {
+	p = decl_pred[d]
+	if (p == 0)
+		return 0
+	n = 0
+	for (j = 1; j <= pred_tuple_count[p]; j++) {
+		t = pred_tuple[p, j]
+		if (decl_row_fits(d, t))
+			continue
+		bad[++n] = t
+		for (k = 1; k <= decl_arity[d]; k++) {
+			sort_rank[n, k] = value_rank(tuple_arg[t, k])
+			sort_key[n, k] = value_key(tuple_arg[t, k])
+		}
+	}
+	if (n == 0)
+		return 0
+	rows_sort(sort_order, sort_rank, sort_key, n, decl_arity[d])
+	for (i = 1; i <= n; i++) {
+		t = bad[sort_order[i]]
+		for (k = 1; k <= decl_arity[d]; k++)
+			if (!decl_member(d, k, tuple_arg[t, k]))
+				stderr_line(decl_where[d] ": error: " \
+					decl_tuple_text(d, t) ": " \
+					decl_value_text(tuple_arg[t, k]) \
+					" is not a value of " decl_col_dom[d, k] \
+					" (column " decl_col_name[d, k] ")")
+	}
+	sort_clear()
+	return n
+}
+
+# Whether every domain-typed column of tuple t of declaration d holds a
+# value of its domain.
+function decl_row_fits(d, t,   k) {
+	for (k = 1; k <= decl_arity[d]; k++)
+		if (!decl_member(d, k, tuple_arg[t, k]))
+			return 0
+	return 1
+}
+
+# Whether v may stand in column k of declaration d: any value of the base
+# type, which the store has checked, unless the column names a domain.
+function decl_member(d, k, v) {
+	if (!((d, k) in decl_col_dom))
+		return 1
+	return decl_domain_has(decl_by_name[decl_col_dom[d, k]], v)
+}
+
+# Whether the first column of declaration e's relation holds v; the
+# relation of a declaration no statement names is empty.  The lookup is a
+# negation's: in the relation's projection onto that column.
+function decl_domain_has(e, v,   p, argv) {
+	p = decl_pred[e]
+	if (p == 0)
+		return 0
+	argv[1] = v
+	return projection_has(p, projection_mask(pred_arity[p], 1), argv)
+}
+
+# Constant i of static_constant() is a value of its domain.  Outside it, a
+# head derives a row its declaration refuses, which is an error; how the
+# literal reads otherwise follows static_constant().
+function decl_constant_check(i,   e, v, msg) {
+	e = decl_const_dom[i]
+	v = decl_const_val[i]
+	if (decl_domain_has(e, v))
+		return
+	if (decl_const_how[i] == "head")
+		die(decl_const_where[i], "error: the rule derives " \
+			decl_const_head[i] ", but " decl_value_text(v) \
+			" is not a value of " decl_name[e] " (" \
+			decl_const_column[i] ")")
+	msg = "the " value_noun(v) " can never match " decl_const_column[i] \
+		", which holds values of " decl_name[e]
+	if (decl_const_how[i] == "never")
+		die(decl_const_where[i], "error: " msg)
+	if (decl_const_how[i] == "group")
+		warn(decl_const_where[i], msg ", so the group is always empty")
+	else
+		warn(decl_const_where[i], msg ", so the literal is always true")
+}
+
+function decl_tuple_text(d, t,   k, argv) {
+	for (k = 1; k <= decl_arity[d]; k++)
+		argv[k] = tuple_arg[t, k]
+	return decl_row_text(d, decl_arity[d], argv)
 }
 
 function decl_stats() {
@@ -2437,7 +2659,8 @@ function var_display(r, s) {
 # it), so a constant of another type written there, or a variable that two
 # declared columns of different base types must both hold, can never match.
 # Under not or != such a constant makes the literal always true instead,
-# which is only a warning.  Only declared columns give a type: no
+# and inside an aggregate's braces it leaves the group empty, which the
+# aggregate accepts: both only warnings.  Only declared columns give a type: no
 # expression, assignment or aggregate result does, and an undeclared column
 # contributes nothing, so a program without declarations meets none of
 # these diagnostics.
@@ -2455,8 +2678,8 @@ function static_check(r,   types, srcs, i, k, p) {
 	if (p in decl_of)
 		for (k = 1; k <= rule_head_arity[r]; k++)
 			static_term(r, 0, source_where(rule_line[r], rule_col[r]),
-				p, k, rule_head_kind[r, k], rule_head_val[r, k], 1,
-				types, srcs)
+				p, k, rule_head_kind[r, k], rule_head_val[r, k],
+				"head", types, srcs)
 	static_compares(r, 0, types, srcs)
 	for (i = 1; i <= rule_body_n[r]; i++)
 		if (rule_lit_kind[r, i] == 4)
@@ -2484,48 +2707,42 @@ function static_atoms(r, scope, types, srcs,   i, k, p, kind) {
 		for (k = 1; k <= rule_lit_arity[r, i]; k++)
 			static_term(r, scope,
 				source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
-				p, k, term_kind[r, i, k], term_val[r, i, k], kind == 1,
-				types, srcs)
+				p, k, term_kind[r, i, k], term_val[r, i, k],
+				static_how(scope, kind == 1), types, srcs)
 	}
 }
 
 # Term k of an atom or head of declared predicate p, written at where: a
-# constant must have the column's base type.  In a negated atom a constant
-# of another type only makes the negation always true, which is likely a
-# mistake but not a contradiction, so it is a warning.  A named variable of
-# a positive atom or of the head takes the column's type, which must agree
-# with any type the scope already gave it.
-function static_term(r, scope, where, p, k, kind, val, positive, types,
+# constant must fit the column (static_constant(), how the literal reads as
+# there).  A named variable of a positive atom or of the head takes the
+# column's type, which must agree with any type the scope already gave it.
+# srcs keeps the column that gave it, as p SUBSEP k.
+function static_term(r, scope, where, p, k, kind, val, how, types,
     srcs,   base) {
-	base = decl_col_base[decl_of[p], k]
 	if (kind != 1) {
-		if (substr(val, 1, 1) == base)
-			return
-		if (positive)
-			static_never(where, val, decl_column_noun(p, k), base)
-		else
-			static_always(where, val, decl_column_noun(p, k), base)
+		static_constant(r, where, val, p, k, how)
 		return
 	}
-	if (!positive || rule_var_name[r, val] == "")
+	base = decl_col_base[decl_of[p], k]
+	if (how == "always" || rule_var_name[r, val] == "")
 		return
 	if (val in types) {
 		if (types[val] != base)
 			die(where, "error: variable '" rule_var_name[r, val] \
-				"' can never match: " srcs[val] " holds " \
-				decl_base_noun(types[val]) ", " \
+				"' can never match: " static_src_noun(srcs[val]) \
+				" holds " decl_base_noun(types[val]) ", " \
 				decl_column_noun(p, k) " holds " decl_base_noun(base))
 		return
 	}
 	if (scope != 0 && ((r, val) in slot_outer))
 		return
 	types[val] = base
-	srcs[val] = decl_column_noun(p, k)
+	srcs[val] = p SUBSEP k
 }
 
 # A constant compared by = or != with a typed variable counts as written in
 # the variable's column: = can never hold, and != always holds.
-function static_compares(r, scope, types, srcs,   i, s, c, where) {
+function static_compares(r, scope, types, srcs,   i, s, c, column) {
 	for (i = 1; i <= rule_body_n[r]; i++) {
 		if (lit_scope[r, i] != scope || rule_lit_kind[r, i] != 3)
 			continue
@@ -2539,13 +2756,12 @@ function static_compares(r, scope, types, srcs,   i, s, c, where) {
 			c = term_val[r, i, 1]
 		} else
 			continue
-		if (!(s in types) || substr(c, 1, 1) == types[s])
+		if (!(s in types))
 			continue
-		where = source_where(rule_lit_line[r, i], rule_lit_col[r, i])
-		if (rule_lit_op[r, i] == "=")
-			static_never(where, c, srcs[s], types[s])
-		else
-			static_always(where, c, srcs[s], types[s])
+		split(srcs[s], column, SUBSEP)
+		static_constant(r, source_where(rule_lit_line[r, i],
+			rule_lit_col[r, i]), c, column[1], column[2],
+			static_how(scope, rule_lit_op[r, i] == "="))
 	}
 }
 
@@ -2555,15 +2771,80 @@ function static_var_constant(r, i, j, k) {
 		term_kind[r, i, k] >= 2 && term_kind[r, i, k] <= 4
 }
 
+# How a literal of the scope reads when a constant in it cannot match:
+# "never" where the literal must hold for the rule to fire, "group" where it
+# must hold for the group to have a member, "always" where it is negated
+# (a not, or a !=).
+function static_how(scope, positive) {
+	if (!positive)
+		return "always"
+	return scope != 0 ? "group" : "never"
+}
+
+# Constant v, written at where in column k of declared predicate p, or
+# compared there with a variable that column types: it must have the
+# column's base type.  When it cannot match, a head, or a positive atom or
+# an = of the main body ("head", "never"), can never hold, which is an
+# error.  Inside an aggregate's braces ("group") it only leaves the group
+# empty, which an aggregate accepts, and a negated atom or a != ("always")
+# only always holds: both are likely mistakes but not contradictions, so
+# warnings.  One in a domain-typed column is kept for decl_point(), which
+# looks it up in the domain once the domain is complete.
+function static_constant(r, where, v, p, k, how,   d, i, column, base) {
+	d = decl_of[p]
+	column = decl_column_noun(p, k)
+	base = decl_col_base[d, k]
+	if (substr(v, 1, 1) != base) {
+		if (how == "always")
+			static_always(where, v, column, base,
+				"the literal is always true")
+		else if (how == "group")
+			static_always(where, v, column, base,
+				"the group is always empty")
+		else
+			static_never(where, v, column, base)
+		return
+	}
+	if (!((d, k) in decl_col_dom))
+		return
+	i = ++decl_const_n
+	decl_const_dom[i] = decl_by_name[decl_col_dom[d, k]]
+	decl_const_val[i] = v
+	decl_const_where[i] = where
+	decl_const_column[i] = column
+	decl_const_how[i] = how
+	if (how == "head")
+		decl_const_head[i] = static_head_text(r)
+}
+
+# The head of rule r as written, variables by name, for a diagnostic.
+function static_head_text(r,   d, k, text) {
+	d = decl_of[rule_head_pred[r]]
+	text = decl_name[d] "("
+	for (k = 1; k <= rule_head_arity[r]; k++) {
+		text = text (k > 1 ? ", " : "")
+		if (rule_head_kind[r, k] == 1)
+			text = text var_display(r, rule_head_val[r, k])
+		else
+			text = text decl_value_text(rule_head_val[r, k])
+	}
+	return text ")"
+}
+
+# "column name of p/n" for a column kept as p SUBSEP k.
+function static_src_noun(src,   column) {
+	split(src, column, SUBSEP)
+	return decl_column_noun(column[1], column[2])
+}
+
 function static_never(where, v, column, base) {
 	die(where, "error: the " value_noun(v) " can never match " column \
 		", which holds " decl_base_noun(base))
 }
 
-function static_always(where, v, column, base) {
+function static_always(where, v, column, base, so) {
 	warn(where, "the " value_noun(v) " can never match " column \
-		", which holds " decl_base_noun(base) \
-		", so the literal is always true")
+		", which holds " decl_base_noun(base) ", so " so)
 }
 
 # ------------------------------------------------- dependencies and strata ---
@@ -2732,6 +3013,12 @@ function pred_where(p,   r) {
 # can only come from the rule and delta selection above, which is exactly
 # what the differential dump compares.
 
+#
+# After each stratum come the declaration checks due once it is complete
+# (decl_point()).  They can only stop the run: evaluate() returns 0 when a
+# check point reported violations and the strata above it were not run, and
+# 1 when every stratum ran.
+
 function evaluate(   s) {
 	for (s = 0; s <= max_stratum; s++) {
 		charge_at(stratum_rule_count[s] > 0 ? stratum_rule[s, 1] : 0, s)
@@ -2739,7 +3026,10 @@ function evaluate(   s) {
 			eval_naive(s)
 		else
 			eval_semi(s)
+		if (decl_point(s) > 0)
+			return 0
 	}
+	return 1
 }
 
 # Rules are selected by the stratum of their head, and that is what freezes
@@ -3156,16 +3446,35 @@ function eval_negation(r, i,   p, n, k, mask, argv) {
 	for (k = 1; k <= n; k++)
 		if (substr(mask, k, 1) == "1")
 			argv[k] = lit_value(r, i, k)
+	return !projection_has(p, mask, argv)
+}
+
+# Whether complete relation p has a row whose values at the positions mask
+# marks are those of argv: one lookup of the row when mask marks every
+# position, else one in the projection, built at the first lookup.
+function projection_has(p, mask, argv) {
+	if (index(mask, "0") == 0)
+		return tuple_key(p, pred_arity[p], argv) in tuple_exists
 	if (!((p, mask) in proj_built))
 		projection_build(p, mask)
-	return !((p, mask, projection_key(p, mask, argv)) in proj)
+	return (p, mask, projection_key(p, mask, argv)) in proj
+}
+
+# The mask of n positions that marks position k alone.
+function projection_mask(n, k,   mask, i) {
+	mask = ""
+	for (i = 1; i <= n; i++)
+		mask = mask (i == k ? "1" : "0")
+	return mask
 }
 
 # The projection of p onto the positions mask marks: the set of its rows
 # reduced to those positions.  A negated relation is complete before anything
 # that negates it runs -- a rule of a higher stratum, or a query or
 # constraint after the last -- so a projection, built before a join that may
-# need it (negation_projections()), stays exact for the rest of the run.
+# need it (negation_projections()), stays exact for the rest of the run.  A
+# domain is complete at its check point too, where its membership lookups
+# build one.
 function projection_build(p, mask,   j, t, k, row) {
 	proj_built[p, mask] = 1
 	stat_projections++

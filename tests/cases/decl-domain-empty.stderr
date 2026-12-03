@@ -1,0 +1,1 @@
+decl-domain-empty.dl:3:1: error: enrolled(ann, mth101): mth101 is not a value of course (column course)

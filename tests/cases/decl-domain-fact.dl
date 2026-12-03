@@ -1,0 +1,11 @@
+% Facts outside their domains are reported once per column, at the
+% declaration, in the -s order of the rows, and the run stops before any
+% query.
+#decl student(name: symbol).
+#decl course(code: symbol, title: string).
+#decl enrolled(student: student, course: course).
+student(ann). student(bob).
+course(mth101, "Calculus"). course(cs101, "Programming").
+enrolled(cy, zz). enrolled(ann, mth101). enrolled(bob, phy101).
+enrolled(cy, cs101).
+enrolled(S, C)?

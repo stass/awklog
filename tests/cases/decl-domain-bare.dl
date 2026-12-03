@@ -1,0 +1,6 @@
+% decl-domain without its declarations: the same result.
+person(ann). person(bob). person(cy).
+student(ann). student(bob).
+course(mth101, "Calculus"). course(cs101, "Programming").
+enrolled(ann, mth101). enrolled(bob, cs101). enrolled(bob, mth101).
+enrolled(S, C)?

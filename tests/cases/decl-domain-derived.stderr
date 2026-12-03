@@ -1,0 +1,1 @@
+decl-domain-derived.dl:4:1: error: reach(c): c is not a value of node (column name)

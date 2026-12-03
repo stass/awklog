@@ -1,0 +1,2 @@
+decl-domain-constant-always.dl:7:32: warning: the symbol mht101 can never match column course of enrolled/2, which holds values of course, so the literal is always true
+decl-domain-constant-always.dl:8:29: warning: the symbol cs011 can never match column course of enrolled/2, which holds values of course, so the literal is always true

@@ -1,0 +1,11 @@
+% Violations at a check point stop evaluation there: the facts are checked
+% before stratum 0, so the division by zero in a later stratum is never
+% reached, and neither are the constraint and the query.
+#decl course(code: symbol).
+#decl enrolled(student: symbol, course: course).
+course(mth101).
+enrolled(ann, mth101). enrolled(bob, phy101).
+num(0).
+ratio(R) :- num(N), R = 8 / N.
+:- enrolled(_, _).
+ratio(R)?

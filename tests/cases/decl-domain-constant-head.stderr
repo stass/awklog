@@ -1,0 +1,1 @@
+decl-domain-constant-head.dl:9:1: error: the rule derives seen(d, X), but d is not a value of reach (column name of seen/2)

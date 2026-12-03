@@ -1,0 +1,2 @@
+decl-domain-constant-group.dl:8:21: warning: the symbol phy101 can never match column course of enrolled/2, which holds values of course, so the group is always empty
+decl-domain-constant-group.dl:9:56: warning: the symbol phy101 can never match column course of enrolled/2, which holds values of course, so the group is always empty

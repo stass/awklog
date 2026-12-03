@@ -1,0 +1,6 @@
+% A domain-typed column holds its domain's base type, which the store checks
+% as a row is stored.
+#decl width(bits: 8..64).
+#decl reg(name: symbol, bits: width).
+width(8).
+reg(pc, wide).

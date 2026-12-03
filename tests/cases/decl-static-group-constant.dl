@@ -1,0 +1,11 @@
+% Inside braces a constant of the wrong type only leaves the group empty,
+% which an aggregate accepts: a warning, in an atom and in an =, and the
+% count is 0.
+#decl takes(student: symbol, course: symbol).
+#decl grade(student: symbol, score: integer).
+takes(ann, cs101).
+grade(ann, 90).
+n(N) :- N = count { takes(_, 101) }.
+m(S, N) :- takes(S, _), N = count { grade(S, G), G = high }.
+n(N)?
+m(S, N)?

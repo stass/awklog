@@ -1,0 +1,1 @@
+decl-domain-constant-never.dl:8:28: error: the symbol mht101 can never match column course of enrolled/2, which holds values of course
