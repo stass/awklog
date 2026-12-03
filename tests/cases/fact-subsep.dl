@@ -1,7 +1,5 @@
-% Tuple keys must be injective.  The first two rows below
-% differ only in which side of the argument boundary a literal SUBSEP byte
-% falls on, and the third spells the SUBSEP escape with a real backslash; with
-% either escape missing from value_encode() they collapse into one tuple.
+% Tuple keys join values with SUBSEP (0x1c), so a SUBSEP inside a string
+% could forge another row's key.  A string literal cannot hold one: it is a
+% control byte, refused where it is written, under -c too.
 p("xq:y", "z").
 p("x", "yq:z").
-p("x\\Sq:y", "z").

@@ -1,0 +1,1 @@
+lex-control-byte-nul.dl:4:8: syntax error: control byte '\x00' in string literal

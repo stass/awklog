@@ -1,0 +1,4 @@
+% Standard input spelled as a path under /dev is not read ahead for the
+% NUL check, which would leave nothing for awk; the program still runs.
+edge(a, b).
+edge(X, Y)?

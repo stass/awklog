@@ -1,0 +1,3 @@
+% A query goes through the same lexer as a program, so a control byte in
+% its string literal is refused there too.
+name("a").

@@ -1,0 +1,7 @@
+% The store escapes a backslash inside a string, and a SUBSEP as \S; a
+% string spelling that escape with a real backslash must stay its own value
+% and decode to itself, as must a run of backslashes.
+p("x\\Sq:y").
+p("x\\\\Sq:y").
+p("a\\").
+p(X)?

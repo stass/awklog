@@ -1,3 +1,3 @@
-diag-escape-value.dl:8:1: error: constraint violated: X=\x1b[2Jclear
-diag-escape-value.dl:8:1: error: constraint violated: X=caf\xc3\xa9
-diag-escape-value.dl:8:1: error: constraint violated: X=\xe2\x80\xaeevil
+diag-escape-value.dl:9:1: error: constraint violated: X=caf\xc3\xa9
+diag-escape-value.dl:9:1: error: constraint violated: X="two\nlines"
+diag-escape-value.dl:9:1: error: constraint violated: X=\xe2\x80\xaeevil

@@ -1,0 +1,1 @@
+lex-control-byte.dl:4:7: syntax error: control byte '\x1b' in string literal

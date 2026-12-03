@@ -468,13 +468,13 @@ function lex_word_kind(w,   c) {
 }
 
 # String literals do not span lines; the escapes are \\ \" \n \t \r and no
-# others.
+# others.  Every byte of a literal is read through lex_string_byte().
 function lex_string(line,   col, start, c, esc, out) {
 	start = lex_col
 	col = lex_col + 1
 	out = ""
 	for (;;) {
-		c = substr(line, col, 1)
+		c = lex_string_byte(line, col)
 		if (c == "")
 			lex_error(lex_i, start, "unterminated string literal")
 		if (c == "\"") {
@@ -483,7 +483,7 @@ function lex_string(line,   col, start, c, esc, out) {
 		}
 		if (c == "\\") {
 			col++
-			c = substr(line, col, 1)
+			c = lex_string_byte(line, col)
 			if (c == "")
 				lex_error(lex_i, start, "unterminated string literal")
 			# The two tables are parallel: \\ \" n t r -> \ " NL TAB CR.
@@ -501,6 +501,21 @@ function lex_string(line,   col, start, c, esc, out) {
 	lex_col = col
 	pk_text = out
 	return pk_kind = "STR"
+}
+
+# The byte of a string literal at col, or "" past the end of the line.  The
+# lexer is the only producer of string values, so refusing control bytes
+# here keeps ESC sequences and the like out of every value and so out of
+# every output that writes one.  The test is by comparison, since no literal
+# spelling of NUL is portable, and so it also refuses a NUL on mawk and gawk,
+# which keep one in a line (BWK awk ends the line there instead).  Tab and
+# carriage return may stand raw, as they may be escaped; a raw newline
+# cannot occur, since a literal ends with its line.
+function lex_string_byte(line, col,   c) {
+	c = substr(line, col, 1)
+	if ((c < " " && c != "" && c != "\t" && c != "\r") || c == "\177")
+		lex_error(lex_i, col, "control byte '" c "' in string literal")
+	return c
 }
 
 function lex_error(ln, col, msg) {
@@ -542,7 +557,9 @@ function value_encode(kind, text) {
 
 # Tuple keys join encoded values with SUBSEP, so a SUBSEP (or the escape
 # character itself) inside a string constant could otherwise forge another
-# tuple's key; escaping here makes key construction injective.
+# tuple's key; escaping here makes key construction injective.  The lexer
+# keeps SUBSEP out of strings, so no program reaches the SUBSEP escape now;
+# it stays as deliberate defense in depth.
 function value_escape(s,   out, c, i) {
 	if (index(s, "\\") == 0 && index(s, SUBSEP) == 0)
 		return s

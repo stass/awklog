@@ -1,0 +1,4 @@
+% A string literal cannot hold a raw control byte: the ESC below would
+% reach the terminal from every output that writes the value.
+name(ok).
+name("[2Jclear").

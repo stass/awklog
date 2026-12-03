@@ -1,0 +1,9 @@
+% Tab and carriage return may stand raw in a string literal, as may every
+% byte from 0x80 up, and the escapes \n \t \r still give a newline, a tab
+% and a carriage return.  Control bytes in a comment are skipped with it:
+% .
+s("a	b").
+s("cd").
+s("café").
+s("e\nf\tg\rh").
+s(X)?

@@ -1,0 +1,3 @@
+% A control byte after a backslash is refused as a byte, not reported as
+% an unknown escape.
+name("tab\").

@@ -1,8 +1,9 @@
-% A value quoted by a diagnostic keeps its bytes, and standard error shows
-% each one outside printable ASCII as \xHH: ESC (a terminal sequence), the
-% UTF-8 bytes of an e-acute, and U+202E, which would show the rest of the
-% line reversed.
-name("[2Jclear").
+% A value quoted by a diagnostic keeps its bytes.  A string value cannot
+% hold a raw control byte, and one written with an escape is quoted with it
+% (X="two\nlines" below); standard error shows each other byte outside
+% printable ASCII as \xHH: the UTF-8 bytes of an e-acute, and U+202E,
+% which would show the rest of the line reversed.
+name("two\nlines").
 name("café").
 name("‮evil").
 :- name(X).

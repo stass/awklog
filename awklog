@@ -43,12 +43,25 @@ to_stderr() {
 	LC_ALL=C tr -c '\n -~' '[?*]' >&2
 }
 
-# One message line, named for the program as awklog.awk names its own.  A
-# newline in a quoted name would start a line that reads like a diagnostic
-# of its own, so it becomes "?" too.
-complain() {
-	complaint=$(printf '%s' "$prog: $1" | LC_ALL=C tr '\n' '?')
+# One message line.  A newline in a quoted name would start a line that
+# reads like a diagnostic of its own, so it becomes "?" too.
+report() {
+	complaint=$(printf '%s' "$1" | LC_ALL=C tr '\n' '?')
 	printf '%s\n' "$complaint" | to_stderr
+}
+
+# A message named for the program, as awklog.awk names its own.
+complain() {
+	report "$prog: $1"
+}
+
+# nul_where FILE -- print LINE:COLUMN of the first NUL byte in FILE, or
+# nothing if it holds none.  awk never sees the NUL itself, since BWK awk
+# would end the line there: every other byte but newline becomes "a" and the
+# NUL becomes "Z", so lines and byte columns stay where they were.
+nul_where() {
+	LC_ALL=C tr -c '\000\n' '[a*]' < "$1" | LC_ALL=C tr '\000' Z |
+	    LC_ALL=C $AWK '(col = index($0, "Z")) > 0 { print NR ":" col; exit }'
 }
 
 check=
@@ -130,8 +143,22 @@ fi
 # own way: a missing file exits 2 with four different messages, and a
 # directory is read as empty with status 0 by BWK awk, skipped with a warning
 # by gawk, and an error under mawk and gawk --posix.  "-" is standard input.
+#
+# A program file holding a NUL byte is refused as well, at the NUL's line and
+# column under the name awk would give it: BWK awk ends a line at a NUL and
+# silently drops the rest, where mawk and gawk read on.  Only a regular file
+# can be read twice, so the check is for an ordinary file only: "-", any
+# path under /dev however it is spelled (/dev//fd/0 is standard input too)
+# and any symbolic link, which may lead to one, are left unchecked, since
+# reading them here could leave nothing for awk.
 operands=$#
 for file in "$@"; do
+	case $file in
+	-)		path=$file ;;
+	/*|./*|../*)	path=$file ;;
+	-*|*=*)		path=./$file ;;
+	*)		path=$file ;;
+	esac
 	if [ "$file" != - ]; then
 		if [ -d "$file" ]; then
 			complain "$file: is a directory"
@@ -142,12 +169,21 @@ for file in "$@"; do
 			exit 2
 		fi
 	fi
-	case $file in
-	-)		set -- "$@" "$file" ;;
-	/*|./*|../*)	set -- "$@" "$file" ;;
-	-*|*=*)		set -- "$@" "./$file" ;;
-	*)		set -- "$@" "$file" ;;
+	case $path in
+	-|/dev/*|*/dev/*|dev/*)
+		;;
+	*)
+		if [ -f "$path" ] && [ ! -h "$path" ]; then
+			# An awk that cannot run is reported once, by the exec below.
+			where=$(nul_where "$path" 2>/dev/null)
+			if [ -n "$where" ]; then
+				report "$path:$where: syntax error: NUL byte in program"
+				exit 1
+			fi
+		fi
+		;;
 	esac
+	set -- "$@" "$path"
 done
 [ "$operands" -gt 0 ] && shift "$operands"
 

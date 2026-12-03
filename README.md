@@ -173,8 +173,20 @@ no predicate or symbol called `not`.
 | type | written as | notes |
 |---|---|---|
 | symbol | `parser`, `todo`, `foo_bar` | an identifier starting with a lowercase letter |
-| string | `"Rewrite parser"` | escapes `\\` `\"` `\n` `\t` `\r` and no others; a string may not span lines |
+| string | `"Rewrite parser"` | escapes `\\` `\"` `\n` `\t` `\r` and no others; a string may not span lines, nor hold a raw control byte other than tab and carriage return (see below) |
 | integer | `0`, `10`, `-42` | optional `-`, then digits; see [Numbers](#numbers) |
+
+**Control bytes.** A string literal may not hold a raw control byte: any of
+0x00 to 0x1f other than tab (0x09) and carriage return (0x0d), or DEL
+(0x7f). Each is a syntax error at the byte, `control byte '\x1b' in string
+literal` for an ESC, so no C0 control sequence written into a program
+reaches a terminal through the output. A raw newline ends the line and with
+it the literal, which is then unterminated. The escapes `\n`, `\t` and `\r`
+still give a newline, tab and carriage return. Every byte from 0x80 up may
+stand raw, UTF-8 included, and standard output writes it as it is, so a C1
+control such as 0x9b, raw or as UTF-8 U+009B, passes through to the
+terminal unchanged. A program file given to the wrapper may hold no NUL
+byte, even in a comment (see [Diagnostics](#diagnostics-and-exit-status)).
 
 **Variables** are local to the rule, constraint or query they appear in.
 `_` is the anonymous variable, and every `_` is a different one:
@@ -337,6 +349,18 @@ The first error stops the run; there is no error recovery. A violated
 constraint is the one exception, below. Usage errors carry no location:
 `awklog: unknown output format: json`, `awklog: notes.dl: cannot open`.
 
+A program file that holds a NUL byte anywhere, comments included, is refused
+by the wrapper before awk runs, with status 1 and the first NUL's line and
+column: `notes.dl:3:12: syntax error: NUL byte in program`. BWK awk ends a
+line at a NUL and silently drops the rest of it, where mawk and gawk read on,
+so the same file would otherwise mean different things under different awks.
+The check covers ordinary program files only, since the wrapper must read a
+file twice: standard input, a pipe, any path under `/dev` and any symbolic
+link are not checked, and there a NUL in a string literal is the error above
+under mawk and gawk but cuts the line short under BWK awk. Every file is
+checked before any is parsed, so with several files a NUL in a later one is
+reported ahead of a syntax error in an earlier one.
+
 Every message awklog writes to standard error is printable ASCII. A
 message quotes file names, queries, values and stray bytes as they are, and
 a terminal acts on the control sequences and invisible format characters
@@ -426,7 +450,7 @@ with `-v` yourself. The on/off switches (`awklog_check`, `awklog_quiet`,
 `awklog_scan`, `awklog_sort` and `awklog_werror`) take `0` or `1`; any other
 value is a usage error rather than a quiet "off".
 
-Two things the wrapper does are not done without it. It runs awk with
+Three things the wrapper does are not done without it. It runs awk with
 `LC_ALL=C`, because awklog counts columns and lengths and compares text in
 bytes and spells numbers with a decimal point, and under another locale awk
 may not: gawk counts characters under UTF-8, so a diagnostic would point at
@@ -440,8 +464,12 @@ before it reads anything, and if that awk does any of this it stops with
 `awklog: the locale changes how awk counts, orders or prints; run with
 LC_ALL=C` and status 2. An awk that behaves as in the C locale anyway, as
 mawk does under any UTF-8 locale, runs as usual. That is why the commands
-above set `LC_ALL=C`. And a file operand awk cannot read is reported by awk
-itself, in its own words and with the name unescaped.
+above set `LC_ALL=C`. A file operand awk cannot read is reported by awk
+itself, in its own words and with the name unescaped. And no file is checked
+for a NUL byte: under mawk and gawk a NUL in a string literal is still the
+control byte error, and one outside strings and comments an unexpected
+character, but BWK awk ends a line at a NUL, so a direct run under it reads
+that line only up to the NUL.
 
 Diagnostics go to `/dev/stderr`. On a system without it, set `AWKLOG_STDERR`
 (or `-v awklog_stderr=`) to another file.
@@ -547,9 +575,11 @@ a symbol, `q:foo` for a string, `n:42` for a number. That's why `foo`,
 once, under a key made of the predicate id and its encoded arguments joined
 with awk's `SUBSEP` byte. A repeated fact or re-derived row is therefore one
 hash lookup, and relations are sets for free. Two details keep that key
-honest. A backslash or `SUBSEP` byte inside a string is escaped, so no string
-can forge another row's key. And numbers are written with `%d`, or with
-`%.17g` beyond 2⁵³, rather than leaving the spelling to the host awk.
+honest. No string can hold a `SUBSEP` byte, which is a control byte the
+lexer refuses, and a backslash or `SUBSEP` inside a string is escaped all the
+same, as defense in depth, so no string can forge another row's key. And
+numbers are written with `%d`, or with `%.17g` beyond 2⁵³, rather than
+leaving the spelling to the host awk.
 
 **Joins.** A rule body is evaluated by a recursive nested loop over one
 shared set of variable bindings. Each level scans the relation for its
