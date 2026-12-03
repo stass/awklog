@@ -1,0 +1,3 @@
+% -c evaluates nothing, so there would be nothing to export.
+#decl edge(from: symbol, to: symbol).
+edge(a, b).

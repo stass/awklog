@@ -46,8 +46,11 @@ END {
 			complete = evaluate()
 		if (!complete || run_constraints() > 0)
 			exit_code = 1
-		else
+		else {
 			run_queries()
+			if (opt_export && !opt_dump)
+				decl_export()
+		}
 		if (opt_dump)
 			dump_relations()
 		output_write()
@@ -108,6 +111,7 @@ function init(   code) {
 	opt_werror = opt_flag(awklog_werror, "werror")
 	opt_scan = opt_flag(awklog_scan, "scan")
 	opt_typed = opt_flag(awklog_typed, "typed")
+	opt_export = opt_flag(awklog_export, "export")
 	opt_verbose = opt_num(awklog_verbose, "AWKLOG_VERBOSE", 0)
 	# Undocumented, and deliberately absent from the wrapper: the test
 	# harness sets it to have every relation printed after evaluation, so
@@ -123,6 +127,15 @@ function init(   code) {
 		usage_error("unknown output format: " opt_format)
 	if (opt_mode != "semi" && opt_mode != "naive")
 		usage_error("unknown evaluation mode: " opt_mode)
+	# -E is the whole of standard output, so an option that asks for no
+	# evaluation, no output or a query's rows contradicts it.  -s is
+	# implied, as the export is always sorted.
+	if (opt_export && opt_check)
+		usage_error("-E (export) cannot be used with -c (check)")
+	if (opt_export && opt_quiet)
+		usage_error("-E (export) cannot be used with -n (quiet)")
+	if (opt_export && opt_query != "")
+		usage_error("-E (export) cannot be used with -q (query)")
 
 	# The column separator of each format; how a column itself is spelled
 	# is format_field()'s business.
@@ -2161,9 +2174,12 @@ function decl_defines(p) {
 # derive it or facts state it.  A declaration whose relation no statement
 # names checks no rows, so its domains are read only through a some or one
 # clause, which reads its column's domain to find the missing values.  A
-# rule constant checked against a domain reads that domain too.
+# rule constant checked against a domain reads that domain too.  Under -E
+# every declared relation is read, since the export writes it.
 function decl_domain_reads(read,   d, k, j, i) {
 	for (d = 1; d <= decl_n; d++) {
+		if (opt_export)
+			decl_mark_read(read, d)
 		if (decl_pred[d] != 0) {
 			for (k = 1; k <= decl_arity[d]; k++)
 				if (((d, k) in decl_col_dom))
@@ -2363,8 +2379,12 @@ function decl_check(d,   j) {
 	}
 }
 
-# A limit crossed while checking declaration d, for limit_die().
+# A limit crossed while checking declaration d, or while -E writes its
+# relation, for limit_die().
 function decl_limit_die(d, what, flag) {
+	if (decl_exporting)
+		die(decl_where[d], "error: " what " while writing the " \
+			"export; the export needs a larger " flag)
 	die(decl_where[d], "error: " what " while checking declarations; " \
 		"the checks need a larger " flag)
 }
@@ -2472,6 +2492,58 @@ function decl_rows(p, sorted,   n, i, t, k) {
 # decl_rows() sorted.
 function decl_row(p, i, sorted) {
 	return pred_tuple[p, sorted ? sort_order[i] : i]
+}
+
+# -E: each declared relation in source order, as a block in the output
+# format.  The first line is a two-column row, the name and arity and then
+# the number of rows; then the column names, as a header a csv or tsv reader
+# takes for one; then exactly that many rows, in the -s order.  The count,
+# not the blank line between blocks, ends a block, since a row can itself
+# print as an empty line (a lone empty string under csv or tsv).  A relation
+# without columns has no header, as an empty one would be such a line; its
+# count is 1 or 0 and the one line after is true or false, as a query
+# without named variables prints.  A declared relation no statement names
+# is empty.  The lines go through output_add(), so they count towards -L,
+# and a run that stops writes none of them.
+function decl_export(   d, p, n, i, t, k, row) {
+	charge_at(0, -1)
+	decl_exporting = 1
+	for (d = 1; d <= decl_n; d++) {
+		charge_decl = d
+		if (d > 1)
+			output_add("")
+		p = decl_pred[d]
+		if (decl_arity[d] == 0) {
+			n = decl_rows(p, 0)
+			decl_export_name(d, n)
+			output_add(n > 0 ? "true" : "false")
+			continue
+		}
+		n = decl_rows(p, 1)
+		decl_export_name(d, n)
+		row = format_field(value_encode("s", decl_col_name[d, 1]))
+		for (k = 2; k <= decl_arity[d]; k++)
+			row = row FIELDSEP \
+			    format_field(value_encode("s", decl_col_name[d, k]))
+		output_add(row)
+		for (i = 1; i <= n; i++) {
+			t = decl_row(p, i, 1)
+			row = format_field(tuple_arg[t, 1])
+			for (k = 2; k <= decl_arity[d]; k++)
+				row = row FIELDSEP format_field(tuple_arg[t, k])
+			output_add(row)
+		}
+		sort_clear()
+	}
+	charge_decl = 0
+	decl_exporting = 0
+}
+
+# The first line of declaration d's -E block, for a relation of n rows.
+function decl_export_name(d, n) {
+	output_add(format_field(value_encode("s",
+	    decl_name[d] "/" decl_arity[d])) FIELDSEP \
+	    format_field(value_encode("n", n)))
 }
 
 function decl_report(d, msg) {
@@ -4666,8 +4738,8 @@ function run_queries(   q) {
 }
 
 # Everything a query prints, each row and the blank line between blocks,
-# goes through row_print(), because -n and a dump run have to suppress the
-# lot.  Rows come out in the order the evaluator reached them, which is
+# goes through row_print(), because -n, -E and a dump run have to suppress
+# the lot.  Rows come out in the order the evaluator reached them, which is
 # unspecified and which the two engines genuinely differ on -- so letting
 # them into a dump would make two engines that agree on the whole model
 # look as though they disagreed.
@@ -4676,7 +4748,7 @@ function run_queries(   q) {
 # its exit status, and the queries, printing nothing, cannot change it or a
 # relation.
 function row_print(line) {
-	if (!opt_dump && !opt_quiet)
+	if (!opt_dump && !opt_quiet && !opt_export)
 		output_add(line)
 }
 
@@ -4697,7 +4769,7 @@ function output_write(   j) {
 function query_run(r,   i) {
 	# Under -s the rows are kept and sorted once the last is in, since no
 	# order can be decided before then -- unless nothing will be printed.
-	query_find(r, opt_sort && !opt_quiet && !opt_dump)
+	query_find(r, opt_sort && !opt_quiet && !opt_dump && !opt_export)
 	# No columns means a ground query -- including one whose only
 	# variables are anonymous, since those are never projected -- and a
 	# ground query answers true or false.

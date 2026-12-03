@@ -1,0 +1,5 @@
+% A query in the program still runs under -E though its rows are not
+% printed, so a failure in it fails the run, and nothing is exported.
+#decl m(value: integer).
+m(4503599627370496).
+m(X), X * 4 > 0?

@@ -1,0 +1,4 @@
+% A direct run checks it too: -E is all of standard output, so a -q query, whose rows it would hide, is
+% refused.
+#decl edge(from: symbol, to: symbol).
+edge(a, b).

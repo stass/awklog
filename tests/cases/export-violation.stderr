@@ -1,0 +1,1 @@
+export-violation.dl:4:1: error: manager: 2 rows for emp=ann (lone per emp): manager(ann, bob), manager(ann, cy)

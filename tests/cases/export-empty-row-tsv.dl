@@ -1,0 +1,7 @@
+% A row that prints as an empty line, here a lone empty string, cannot end
+% a block: the count on the block's first line says how many rows follow.
+#decl note(text: string).
+#decl x(a: symbol).
+note("").
+note("b").
+x(q).

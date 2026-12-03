@@ -1,0 +1,22 @@
+% -E writes each declared relation in declaration order, not by name or by
+% first fact: the name and arity with the row count, the column names, then
+% the rows sorted as -s sorts them.  A derived relation is written whole,
+% one no statement names is empty, and one without columns is true or
+% false.  The program's own query still runs but prints nothing.
+#decl person(name: symbol, note: string).
+#decl edge(from: symbol, to: symbol).
+#decl path(from: symbol, to: symbol).
+#decl blocked(from: symbol, to: symbol).
+#decl started().
+#decl stopped().
+edge(c, d).
+edge(b, c).
+edge(a, b).
+person(bob, "two words").
+person(ann, "say \"hi\", then go").
+person(cy, "tab	and \\ slash").
+person(dee, "").
+started().
+path(X, Y) :- edge(X, Y).
+path(X, Z) :- path(X, Y), edge(Y, Z).
+path(a, X)?

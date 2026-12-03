@@ -1,0 +1,7 @@
+% A declaration's violation stops the run before the export, and standard
+% output stays empty.
+#decl edge(from: symbol, to: symbol).
+#decl manager(emp: symbol, boss: symbol) lone per emp.
+edge(a, b).
+manager(ann, bob).
+manager(ann, cy).

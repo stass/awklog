@@ -1,0 +1,1 @@
+awklog: -E (export) cannot be used with -q (query)

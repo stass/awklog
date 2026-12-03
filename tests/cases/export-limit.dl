@@ -1,0 +1,9 @@
+% The export's lines count towards -L like query rows, and a limit crossed
+% while writing them names the declaration being written.
+#decl edge(from: symbol, to: symbol).
+#decl path(from: symbol, to: symbol).
+edge(a, b).
+edge(b, c).
+edge(c, d).
+path(X, Y) :- edge(X, Y).
+path(X, Z) :- path(X, Y), edge(Y, Z).

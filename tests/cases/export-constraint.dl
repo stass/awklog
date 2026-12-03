@@ -1,0 +1,5 @@
+% So does a violated constraint.
+#decl edge(from: symbol, to: symbol).
+edge(a, b).
+edge(b, a).
+:- edge(X, Y), edge(Y, X), X < Y.

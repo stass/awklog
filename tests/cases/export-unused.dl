@@ -1,0 +1,9 @@
+% The export reads every declared relation, so neither one only a rule
+% derives nor one only facts state is unused, even under -T and -W.
+#decl edge(from: symbol, to: symbol).
+#decl reach(node: symbol).
+#decl colour(name: symbol).
+edge(a, b).
+edge(b, c).
+colour(red).
+reach(Y) :- edge(a, Y).

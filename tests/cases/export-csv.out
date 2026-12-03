@@ -1,0 +1,30 @@
+person/2,4
+name,note
+ann,"say ""hi"", then go"
+bob,two words
+cy,tab	and \ slash
+dee,
+
+edge/2,3
+from,to
+a,b
+b,c
+c,d
+
+path/2,6
+from,to
+a,b
+a,c
+a,d
+b,c
+b,d
+c,d
+
+blocked/2,0
+from,to
+
+started/0,1
+true
+
+stopped/0,0
+false

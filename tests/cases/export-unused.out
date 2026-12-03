@@ -1,0 +1,12 @@
+edge/2,2
+from,to
+a,b
+b,c
+
+reach/1,1
+node
+b
+
+colour/1,1
+name
+red

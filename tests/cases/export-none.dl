@@ -1,0 +1,3 @@
+% With no declarations -E writes nothing, and the run succeeds.
+edge(a, b).
+edge(a, X)?

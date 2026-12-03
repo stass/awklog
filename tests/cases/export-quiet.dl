@@ -1,0 +1,3 @@
+% -n asks for no output and -E for nothing but the export.
+#decl edge(from: symbol, to: symbol).
+edge(a, b).

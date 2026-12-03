@@ -13,11 +13,12 @@ prog=${0##*/}
 
 usage() {
 	cat <<USAGE
-usage: $prog [-ITWcnsv] [-D mode] [-F format] [-L cells] [-q query]
+usage: $prog [-EITWcnsv] [-D mode] [-F format] [-L cells] [-q query]
               [-S steps] [file ...]
 
   -c          check the program only; do not evaluate or print results
   -D mode     evaluation engine: semi (default) or naive
+  -E          write every declared relation instead of query rows
   -F format   output format: text (default), csv or tsv
   -h          print this message and exit
   -I          build no join indexes: every literal scans its whole relation
@@ -80,6 +81,7 @@ limit_check() {
 }
 
 check=
+exporting=
 mode=
 format=
 quiet=
@@ -95,10 +97,11 @@ typed=
 
 # getopts runs silent (the leading ":"), so that the shell does not report an
 # unknown option byte raw; the wrapper names it through to_stderr instead.
-while getopts :cD:F:hIL:nq:sS:TvW opt; do
+while getopts :cD:EF:hIL:nq:sS:TvW opt; do
 	case $opt in
 	c)	check=1 ;;
 	D)	mode=$OPTARG ;;
+	E)	exporting=1 ;;
 	F)	format=$OPTARG ;;
 	h)	usage; exit 0 ;;
 	I)	scan=1 ;;
@@ -130,6 +133,23 @@ case ${mode:-semi} in
 naive|semi)	;;
 *)	complain "unknown evaluation mode: $mode"; exit 2 ;;
 esac
+
+# -E is the whole of standard output: it needs an evaluation, some output
+# and no query of its own.  awklog.awk checks the same for a direct run.
+if [ -n "$exporting" ]; then
+	if [ -n "$check" ]; then
+		complain "-E (export) cannot be used with -c (check)"
+		exit 2
+	fi
+	if [ -n "$quiet" ]; then
+		complain "-E (export) cannot be used with -n (quiet)"
+		exit 2
+	fi
+	if [ "$queries" -gt 0 ]; then
+		complain "-E (export) cannot be used with -q (query)"
+		exit 2
+	fi
+fi
 
 case ${format:-text} in
 text|csv|tsv)	;;
@@ -210,6 +230,7 @@ done
 
 AWKLOG_CELLS=$cells
 AWKLOG_CHECK=$check
+AWKLOG_EXPORT=$exporting
 AWKLOG_FORMAT=$format
 AWKLOG_MODE=$mode
 AWKLOG_QUERY=$query
@@ -221,9 +242,9 @@ AWKLOG_TYPED=$typed
 AWKLOG_VERBOSE=$verbose
 AWKLOG_WERROR=$werror
 AWKLOG_STDERR=${AWKLOG_STDERR:-/dev/stderr}
-export AWKLOG_CELLS AWKLOG_CHECK AWKLOG_FORMAT AWKLOG_MODE AWKLOG_QUERY \
-	AWKLOG_QUIET AWKLOG_SCAN AWKLOG_SORT AWKLOG_STDERR AWKLOG_STEPS \
-	AWKLOG_TYPED AWKLOG_VERBOSE AWKLOG_WERROR
+export AWKLOG_CELLS AWKLOG_CHECK AWKLOG_EXPORT AWKLOG_FORMAT AWKLOG_MODE \
+	AWKLOG_QUERY AWKLOG_QUIET AWKLOG_SCAN AWKLOG_SORT AWKLOG_STDERR \
+	AWKLOG_STEPS AWKLOG_TYPED AWKLOG_VERBOSE AWKLOG_WERROR
 
 # -s orders strings bytewise, and BWK awk and gawk --posix compare strings
 # by the locale's collation, so the locale is C whatever the environment
