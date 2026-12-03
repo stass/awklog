@@ -1,0 +1,6 @@
+% The first rule takes 4 steps; the second crosses -S and is named.
+person(ann). person(bob). person(cid). person(dan).
+self(X) :- person(X).
+pair(X, Y) :- person(X), person(Y).
+self(X)?
+pair(ann, X)?

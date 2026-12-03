@@ -128,6 +128,48 @@ function init(   code) {
 	# int_exact().
 	INT_EXACT_MAX = 9007199254740991
 
+	# Every table that grows with the data is charged one cell per entry
+	# (see grow()), so that a program holding more than memory allows
+	# stops with a diagnostic instead of exhausting the host.  A cell of a
+	# narrow tuple takes from about 450 bytes (mawk) to about 1 KB (gawk),
+	# so the default stops such a run at about 2 GB under the hungriest
+	# awk; wider tuples cost more per cell.
+	CELL_LIMIT_DEFAULT = 2097152
+	CELL_LIMIT_MAX = 4294967296
+	CELL_LIMIT = opt_count(awklog_cells, "AWKLOG_CELLS", "-L",
+		CELL_LIMIT_MAX, CELL_LIMIT_DEFAULT)
+	# Strings are stored inside cells, and nothing else bounds a cell's
+	# bytes, so they get a budget of their own that grows with the cell
+	# limit.  A byte charged costs up to about two in memory (BWK awk
+	# keeps a value in the key and again on its own), so 256 of them cost
+	# about what a cell does under that awk, and less under the others.
+	# The maximum keeps the budget an exact integer.
+	BYTES_PER_CELL = 256
+	BYTE_LIMIT = BYTES_PER_CELL * CELL_LIMIT
+	# A join whose bindings are never stored grows no table, so only a
+	# count of the candidate tuples it examines can stop it.  Off unless
+	# asked for: a portable engine cannot read a clock, and how many steps
+	# a program deserves is the caller's call.
+	STEP_LIMIT = opt_count(awklog_steps, "AWKLOG_STEPS", "-S",
+		INT_EXACT_MAX, 0)
+	# 0 means no limit.  The counts are compared against these instead, so
+	# that the test on every charge is one comparison; no count reaches
+	# 2^53.
+	CELL_STOP = CELL_LIMIT > 0 ? CELL_LIMIT : INT_EXACT_MAX
+	BYTE_STOP = CELL_LIMIT > 0 ? BYTE_LIMIT : INT_EXACT_MAX
+	STEP_STOP = STEP_LIMIT > 0 ? STEP_LIMIT : INT_EXACT_MAX
+
+	# An expression is parsed by recursion, once per parenthesis and
+	# unary minus, so its nesting is bounded before any awk's own stack
+	# is.  Its length is bounded because it is evaluated once per binding,
+	# and the step limit counts tuples examined, not the work done for
+	# each.
+	EXPR_DEPTH_LIMIT = 32
+	EXPR_STEP_LIMIT = 128
+	# The join recurses once per body literal, and the safety check is
+	# quadratic in their number, so a statement's length is bounded too.
+	STATEMENT_LITERAL_LIMIT = 256
+
 	src_n = 0
 	stat_lines = 0
 	pred_n = 0
@@ -149,6 +191,15 @@ function init(   code) {
 	stat_projections = 0
 	stat_indexes = 0
 	stat_iterations = 0
+	cells_used = 0
+	bytes_used = 0
+	steps_used = 0
+	charge_rule = 0
+	charge_stratum = -1
+	charge_loading = 0
+	charge_off = 0
+	step_rule = 0
+	expr_depth = 0
 	max_stratum = 0
 	join_stop = 0
 	delta_active = 0
@@ -192,6 +243,19 @@ function opt_str(v, name, dflt) {
 
 function opt_num(v, name, dflt) {
 	return opt_str(v, name, dflt) + 0
+}
+
+# A limit, -L or -S, is decimal digits naming 0 (no limit) to max.  The
+# wrapper checks only that it is digits, since sh arithmetic cannot portably
+# hold 2^53, so the range is checked here, for direct runs too.  Each max is
+# an integer a double holds exactly, and rounding a longer number to a double
+# never carries it down to max, so the test is exact.
+function opt_count(v, name, flag, max, dflt,   s) {
+	s = opt_str(v, name, dflt)
+	if (s !~ /^[0-9]+$/ || s + 0 > max)
+		usage_error(flag " (" tolower(name) ") takes an integer from " \
+			"0 to " max ", not '" s "'")
+	return s + 0
 }
 
 # An on/off switch, awklog_NAME or AWKLOG_NAME, is 0 or 1 and nothing else.
@@ -677,7 +741,9 @@ function tuple_key(p, n, argv,   key, k) {
 # Interns argv[1..n] as a row of predicate p and returns its tuple id.  Whether
 # the row was new is reported through the global tuple_added, since an awk
 # function returns one scalar.  This is the only place a row is stored, so it
-# is also where a new row joins every index built on its relation.
+# is also where a new row joins every index built on its relation.  A new row
+# is charged once, through grow() on its key, which spells every value it
+# holds; the other arrays hold the same row again under its id.
 function tuple_add(p, n, argv,   key, t, k, j) {
 	key = tuple_key(p, n, argv)
 	if (key in tuple_exists) {
@@ -686,7 +752,7 @@ function tuple_add(p, n, argv,   key, t, k, j) {
 	}
 	tuple_n++
 	t = tuple_n
-	tuple_exists[key] = t
+	grow(tuple_exists, key, t)
 	tuple_pred[t] = p
 	for (k = 1; k <= n; k++)
 		tuple_arg[t, k] = argv[k]
@@ -697,6 +763,86 @@ function tuple_add(p, n, argv,   key, t, k, j) {
 			index_add(p, index_mask[p, j], t)
 	tuple_added = 1
 	return t
+}
+
+# ---------------------------------------------------------------- limits ---
+#
+# The tables that grow with the data are charged here: the tuple store,
+# negation projections, the rows a query or constraint has seen and keeps,
+# and the lines held for standard output.  Nothing is refunded when a table
+# is cleared, so the counts only rise and a limit is crossed at one point.
+#
+# The relation dump is a test hook and is not charged at all, neither its
+# lines nor the comparisons of its sort (charge_off), so that it adds
+# nothing to what a run uses.
+#
+# Join indexes and deltas are not charged.  Each of their entries is the id
+# of a stored, charged row, and which indexes a run builds depends on its
+# plans, which differ between the engines and under -I; charging them would
+# make a run's cells depend on how it was evaluated.  An index holds about
+# one entry per row of its relation, and the indexes a relation gets come
+# from the program text, so what goes uncharged is a bounded multiple of
+# what is charged.
+
+# Stores value under key in table, charging a new key one cell and the bytes
+# of key and value.
+function grow(table, key, value) {
+	if (!(key in table))
+		charge(1, length(key value))
+	table[key] = value
+}
+
+function charge(cells, bytes) {
+	if (charge_off)
+		return
+	cells_used += cells
+	bytes_used += bytes
+	if (cells_used > CELL_STOP)
+		limit_die("more than " CELL_LIMIT " cells", "-L")
+	if (bytes_used > BYTE_STOP)
+		limit_die("more than " BYTE_LIMIT " bytes of strings", "-L")
+}
+
+# One step against the step limit: a candidate tuple a join examines, or a
+# comparison a sort makes.
+function step_take() {
+	if (charge_off)
+		return
+	if (++steps_used > STEP_STOP)
+		limit_die("more than " STEP_LIMIT " evaluation steps", "-S")
+}
+
+# A crossing is reported at what the run was doing, which the stages record
+# as they go: a fact being loaded, a constraint or query being run, or a
+# stratum.  A cell crossing in a stratum is reported at the stratum's first
+# rule and by its number: both are fixed by the program text, and a stratum
+# ends with the same cells under both engines, so a cell limit is crossed in
+# the same stratum whichever engine runs.  A step crossing is reported at the
+# rule whose join was running instead, since step counts differ between the
+# engines anyway.  Loading facts only stores what the program states, so a
+# crossing there says nothing about termination.
+function limit_die(what, flag,   r, where) {
+	r = charge_rule
+	if (flag == "-S" && step_rule > 0)
+		r = step_rule
+	where = ""
+	if (r > 0)
+		where = source_where(rule_line[r], rule_col[r])
+	if (charge_loading)
+		die(where, "error: " what " while loading facts; the facts " \
+			"need a larger " flag)
+	if (charge_stratum >= 0)
+		what = what " in stratum " charge_stratum
+	die(where, "error: " what "; the program may not terminate or " \
+		"needs " flag)
+}
+
+# Records what the run is doing, for limit_die(): rule r (0 for none) and
+# stratum s (-1 for none).  eval_rule() narrows the rule for steps.
+function charge_at(r, s) {
+	charge_rule = r
+	charge_stratum = s
+	step_rule = r
 }
 
 # ---------------------------------------------------------------- parser ---
@@ -809,6 +955,7 @@ function parse_headed(r,   k, n) {
 		while (lex_peek() == ",") {
 			lex_next()
 			n++
+			statement_room(n)
 			parse_literal(r, n)
 		}
 		rule_body_n[r] = n
@@ -850,12 +997,23 @@ function parse_body(r,   n) {
 	n = 0
 	for (;;) {
 		n++
+		statement_room(n)
 		parse_literal(r, n)
 		if (lex_peek() != ",")
 			break
 		lex_next()
 	}
 	return n
+}
+
+# Refuses literal n of a statement past the limit, at the literal, before it
+# is parsed.
+function statement_room(n) {
+	if (n <= STATEMENT_LITERAL_LIMIT)
+		return
+	lex_peek()
+	die(source_where(pk_ln, pk_col), "syntax error: statement longer " \
+		"than " STATEMENT_LITERAL_LIMIT " literals")
 }
 
 function rule_new(ln, col,   r) {
@@ -1012,6 +1170,7 @@ function parse_operand(r, i, k,   e) {
 	# they hold an operator; a lone term leaves it free for the next.
 	e = expr_count + 1
 	expr_n[e] = 0
+	expr_depth = 0
 	parse_sum(r, e)
 	if (expr_n[e] > 1) {
 		expr_count = e
@@ -1086,7 +1245,9 @@ function parse_unary(r, e,   ln, col, operand) {
 		return
 	}
 	operand = expr_n[e] + 1
+	expr_nest(ln, col)
 	parse_unary(r, e)
+	expr_depth--
 	expr_check_term(r, e, operand, "-")
 	expr_emit(e, "neg", "", ln, col)
 }
@@ -1095,7 +1256,9 @@ function parse_unary(r, e,   ln, col, operand) {
 function parse_primary(r, e) {
 	if (lex_peek() == "(") {
 		lex_next()
+		expr_nest(tok_ln, tok_col)
 		parse_sum(r, e)
+		expr_depth--
 		expect(")", "')'")
 		return
 	}
@@ -1103,8 +1266,20 @@ function parse_primary(r, e) {
 	expr_emit_term(e)
 }
 
+# One more parenthesis or unary minus, at ln:col, around what is parsed next.
+# The parse recurses once per level, so the limit is checked before it
+# descends.
+function expr_nest(ln, col) {
+	if (++expr_depth > EXPR_DEPTH_LIMIT)
+		die(source_where(ln, col), "syntax error: expression nested " \
+			"more than " EXPR_DEPTH_LIMIT " levels deep")
+}
+
 function expr_emit(e, op, arg, ln, col,   j) {
 	j = ++expr_n[e]
+	if (j > EXPR_STEP_LIMIT)
+		die(source_where(ln, col), "syntax error: expression longer " \
+			"than " EXPR_STEP_LIMIT " steps")
 	expr_op[e, j] = op
 	expr_arg[e, j] = arg
 	expr_line[e, j] = ln
@@ -1239,6 +1414,7 @@ function expect(kind, what) {
 # checks so that -c reports the relation sizes it would really evaluate over,
 # and so that a missing-variable diagnostic names the fact that carries it.
 function load_facts(   r, p, n, k, name, argv) {
+	charge_loading = 1
 	for (r = 1; r <= rule_n; r++) {
 		if (!rule_is_fact[r])
 			continue
@@ -1256,12 +1432,14 @@ function load_facts(   r, p, n, k, name, argv) {
 			argv[k] = rule_head_val[r, k]
 		}
 		# Stale argv entries past n are never read: the key stops at n.
+		charge_at(r, -1)
 		tuple_add(p, n, argv)
 		if (tuple_added)
 			stat_input_facts++
 		else
 			stat_dup_facts++
 	}
+	charge_loading = 0
 }
 
 # ---------------------------------------------------------------- checks ---
@@ -1589,6 +1767,7 @@ function pred_where(p,   r) {
 
 function evaluate(   s) {
 	for (s = 0; s <= max_stratum; s++) {
+		charge_at(stratum_rule_count[s] > 0 ? stratum_rule[s, 1] : 0, s)
 		if (opt_mode == "naive")
 			eval_naive(s)
 		else
@@ -1742,9 +1921,30 @@ function delta_rotate(   p, k) {
 # or 0 for a pass over the full relations.
 function eval_rule(r, d,   n) {
 	stat_rule_runs++
+	step_rule = r
 	delta_lit = d
+	negation_projections(r)
 	n = plan_rule(r, d)
 	join(r, n, 1)
+}
+
+# Builds the projection of every negation of rule r with a _, which
+# eval_negation() would otherwise build when the join first reaches it.
+# Which negations a join reaches depends on its plan, which differs between
+# the engines, but every rule of a stratum runs at least once under both, and
+# a query or constraint once under either, so the projections, and the cells
+# they take, are the same.  That holds only if each is built whether or not
+# the join can reach it, so it is built and charged up front even when an
+# earlier literal leaves the join with nothing to bind.
+function negation_projections(r,   i, p, mask) {
+	for (i = 1; i <= rule_body_n[r]; i++) {
+		if (!((r, i) in rule_lit_mask))
+			continue
+		p = rule_lit_pred[r, i]
+		mask = rule_lit_mask[r, i]
+		if (!((p, mask) in proj_built))
+			projection_build(p, mask)
+	}
 }
 
 # Body order is chosen per rule invocation rather than once at parse time, so
@@ -1907,6 +2107,7 @@ function join(r, n, pos,   i, kind, p, c, k, t, source) {
 	for (k = 1; k <= c; k++) {
 		t = source_tuple(source, p, k)
 		stat_tuple_scans++
+		step_take()
 		if (match_tuple(r, i, t, pos))
 			join(r, n, pos + 1)
 		unbind(pos)
@@ -1974,8 +2175,8 @@ function eval_negation(r, i,   p, n, k, mask, argv) {
 # The projection of p onto the positions mask marks: the set of its rows
 # reduced to those positions.  A negated relation is complete before anything
 # that negates it runs -- a rule of a higher stratum, or a query or
-# constraint after the last -- so the projection built at the first lookup
-# stays exact for the rest of the run.
+# constraint after the last -- so a projection, built before a join that may
+# need it (negation_projections()), stays exact for the rest of the run.
 function projection_build(p, mask,   j, t, k, row) {
 	proj_built[p, mask] = 1
 	stat_projections++
@@ -1983,7 +2184,7 @@ function projection_build(p, mask,   j, t, k, row) {
 		t = pred_tuple[p, j]
 		for (k = 1; k <= pred_arity[p]; k++)
 			row[k] = tuple_arg[t, k]
-		proj[p, mask, projection_key(p, mask, row)] = 1
+		grow(proj, p SUBSEP mask SUBSEP projection_key(p, mask, row), 1)
 	}
 }
 
@@ -2304,6 +2505,7 @@ function run_constraints(   c, violations) {
 # under both engines and every awk.  A constraint with no named variables
 # has at most one row and says only that it is violated.
 function constraint_check(r,   rows, i) {
+	charge_at(r, -1)
 	query_find(r, 1)
 	if (query_ground) {
 		if (query_rows > 0)
@@ -2346,6 +2548,7 @@ function run_queries(   q) {
 	for (q = 1; q <= query_n; q++) {
 		# A blank line between blocks, so several results stay
 		# distinguishable.
+		charge_at(query_rule[q], -1)
 		if (q > 1)
 			row_print("")
 		query_run(query_rule[q])
@@ -2373,7 +2576,7 @@ function row_print(line) {
 # query writes no row at all.  The cost is that output does not stream: it is
 # held in memory until the run is done.
 function output_add(line) {
-	out_line[++out_n] = line
+	grow(out_line, ++out_n, line)
 }
 
 function output_write(   j) {
@@ -2421,6 +2624,7 @@ function query_find(r, keep,   n) {
 	# finished, and delta_lit is left pointing at whatever body position
 	# the last rule run designated.
 	delta_lit = 0
+	negation_projections(r)
 	n = plan_rule(r, 0)
 	join(r, n, 1)
 	# Cleared on the way out too: a ground query leaves the flag set, and
@@ -2448,7 +2652,7 @@ function query_emit(r,   k, n, key, row) {
 		key = key SUBSEP bind_val[rule_head_val[r, k]]
 	if (key in query_seen)
 		return
-	query_seen[key] = 1
+	grow(query_seen, key, 1)
 	if (found_keep) {
 		found_add(r, n)
 		return
@@ -2493,21 +2697,25 @@ function found_clear() {
 # same under both engines and under every awk.
 #
 # POSIX awk has no sort function, so rows_sort() is a bottom-up merge sort
-# over row numbers: O(n log n) comparisons, and no recursion for a large
-# result to drive deep.  It sorts whatever sits in sort_rank[] and
-# sort_key[], one rank and one key per column, worked out once per row
-# rather than at every comparison; the relation dump sorts its lines through
-# it too, each line one text column.
+# over row numbers: O(n log n) comparisons, each a step against the step
+# limit, and no recursion for a large result to drive deep.  It sorts
+# whatever sits in sort_rank[] and sort_key[], one rank and one key per
+# column, worked out once per row rather than at every comparison; the
+# relation dump sorts its lines through it too, each line one text column.
 
 # Keeps the current row, with its values' ranks and keys.
-function found_add(r, n,   k, v) {
+# A row is charged once, as a stored tuple is, for all its columns.
+function found_add(r, n,   k, v, bytes) {
 	found_n++
+	bytes = 0
 	for (k = 1; k <= n; k++) {
 		v = bind_val[rule_head_val[r, k]]
 		found_val[found_n, k] = v
+		bytes += length(found_val[found_n, k])
 		sort_rank[found_n, k] = value_rank(v)
 		sort_key[found_n, k] = value_key(v)
 	}
+	charge(1, bytes)
 }
 
 # Puts the row numbers 1 to n into sort_order[] in the order of their
@@ -2546,6 +2754,7 @@ function rows_sort(n, width,   run, lo, mid, hi, i, j, k) {
 
 # Negative, zero or positive as row a sorts before, with or after row b.
 function rows_cmp(a, b, width,   k, order) {
+	step_take()
 	for (k = 1; k <= width; k++) {
 		order = key_cmp(sort_rank[a, k], sort_key[a, k],
 			sort_rank[b, k], sort_key[b, k])
@@ -2742,6 +2951,7 @@ function csv_quote(s) {
 # a value holding a newline stays on one line.
 
 function dump_relations(   p, k, a, t, line, n, i) {
+	charge_off = 1
 	n = 0
 	for (p = 1; p <= pred_n; p++) {
 		n = dump_add(n, predicate_label(p) "\t#\t" pred_tuple_count[p])
@@ -2789,10 +2999,18 @@ function print_stats(   p) {
 		note(stat_unused " derived predicate(s) never used")
 	# Only -c skips evaluation, so these would otherwise print a row of
 	# zeros that reads as a result rather than as "not run".
-	if (!opt_check)
+	if (!opt_check) {
 		note(stat_derived_facts " derived fact(s) in " stat_iterations \
 			" iteration(s), " stat_rule_runs " rule run(s), " \
 			stat_tuple_scans " tuple scan(s)")
+		# The counts run to the end of the run, output included, and
+		# nothing is refunded, so each is the smallest limit the run
+		# passes with: -S at the steps, and -L at the cells, unless the
+		# bytes ask for more.
+		note("used " used_text(cells_used, CELL_LIMIT, "cell(s)") ", " \
+			used_text(bytes_used, BYTE_LIMIT, "byte(s) of strings") \
+			", " used_text(steps_used, STEP_LIMIT, "step(s)"))
+	}
 	if (stat_projections > 0)
 		note(stat_projections " projection(s) built")
 	if (stat_indexes > 0)
@@ -2807,4 +3025,11 @@ function print_stats(   p) {
 			note(predicate_label(p) ": " pred_tuple_count[p] \
 				" tuple(s), stratum " stratum[p] \
 				((p in pred_recursive) ? ", recursive" : ""))
+}
+
+# "5 of 100 cell(s)", or "5 cell(s) (no limit)" for a limit of 0.
+function used_text(used, limit, unit) {
+	if (limit > 0)
+		return used " of " limit " " unit
+	return used " " unit " (no limit)"
 }

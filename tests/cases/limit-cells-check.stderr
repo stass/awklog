@@ -1,0 +1,1 @@
+limit-cells-check.dl:4:1: error: more than 2 cells while loading facts; the facts need a larger -L

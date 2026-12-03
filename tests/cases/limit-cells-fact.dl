@@ -1,0 +1,4 @@
+person(ann).
+person(bob).
+person(cid).
+person(X)?

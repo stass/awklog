@@ -1,3 +1,4 @@
 awklog: read 31 line(s) from 1 file(s)
 awklog: 2 predicate(s), 7 input fact(s), 2 rule(s), 0 query(s), 1 stratum(s)
 awklog: 28 derived fact(s) in 7 iteration(s), 8 rule run(s), 287 tuple scan(s)
+awklog: used 35 of 2097152 cell(s), 376 of 536870912 byte(s) of strings, 287 step(s) (no limit)

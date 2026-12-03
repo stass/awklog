@@ -1,0 +1,4 @@
+% 32 levels of parentheses, the most an expression may nest.
+n(1).
+small(X) :- n(X), X < ((((((((((((((((((((((((((((((((X + 1)))))))))))))))))))))))))))))))).
+small(X)?

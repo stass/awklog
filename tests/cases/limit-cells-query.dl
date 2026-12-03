@@ -1,0 +1,3 @@
+% Evaluation fits; the query's seen rows and output lines do not.
+course(art). course(bio). course(chem). course(math).
+course(X)?

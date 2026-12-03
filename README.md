@@ -63,16 +63,19 @@ install under any prefix finds its own interpreter.
 ## Usage
 
 ```text
-usage: awklog [-IWcnsv] [-D mode] [-F format] [-q query] [file ...]
+usage: awklog [-IWcnsv] [-D mode] [-F format] [-L cells] [-q query]
+              [-S steps] [file ...]
 
   -c          check the program only; do not evaluate or print results
   -D mode     evaluation engine: semi (default) or naive
   -F format   output format: text (default), csv or tsv
   -h          print this message and exit
   -I          build no join indexes: every literal scans its whole relation
+  -L cells    stop past this many stored cells (default 2097152; 0: none)
   -n          suppress query output
   -q query    run a query after loading the program; repeatable
   -s          sort each query's rows by value
+  -S steps    stop past this many evaluation steps (default and 0: none)
   -v          verbose diagnostics; repeatable
   -W          treat warnings as errors
 
@@ -107,6 +110,7 @@ $ awklog -v -v -n examples/graph.dl
 awklog: read 40 line(s) from 1 file(s)
 awklog: 5 predicate(s), 5 input fact(s), 6 rule(s), 4 query(s), 2 stratum(s)
 awklog: 42 derived fact(s) in 4 iteration(s), 10 rule run(s), 123 tuple scan(s)
+awklog: used 55 of 2097152 cell(s), 512 of 536870912 byte(s) of strings, 123 step(s) (no limit)
 awklog: 3 index(es) built
 awklog: edge/2: 5 tuple(s), stratum 0
 awklog: node/1: 6 tuple(s), stratum 0
@@ -114,6 +118,16 @@ awklog: path/2: 13 tuple(s), stratum 0, recursive
 awklog: cyclic/1: 3 tuple(s), stratum 0
 awklog: unreachable/2: 20 tuple(s), stratum 1
 ```
+
+The `used` line gives what the run used of each budget of [Limits](#limits),
+with the limit after `of`: cells and their bytes of strings, both bounded by
+`-L`, and steps, bounded by `-S`. They are counted to the end of the run,
+output included, and nothing is refunded, so each is the run's peak: the run
+passes with `-S` set to its steps and `-L` set to the larger of its cells and
+its bytes divided by 256, rounded up, and fails with less (a limit is at
+least 1, since 0 means none). Steps depend on the engine (`-D`) and on `-I`;
+cells and bytes do not. `-c` evaluates nothing, so it prints neither this
+line nor the one before it.
 
 `-D naive` selects the naive evaluator, which re-runs every rule until nothing
 changes. It computes exactly what the default semi-naive evaluator does, only
@@ -502,8 +516,8 @@ prices.dl:9:18: error: operand of '*' is the symbol foo
 | status | meaning |
 |---|---|
 | 0 | success, including a run that printed warnings without `-W` |
-| 1 | an error in the program or a query: syntax, safety or stratification; a violated constraint; a failed evaluation; with `-W`, also any warning |
-| 2 | a usage error: an unknown option, format or mode, a locale that changes how awk counts, orders or prints, or an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
+| 1 | an error in the program or a query: syntax, safety or stratification; a violated constraint; a failed evaluation; a crossed [limit](#limits); with `-W`, also any warning |
+| 2 | a usage error: an unknown option, format or mode, a limit that is not a number in its range, a locale that changes how awk counts, orders or prints, or an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
 
 ## Running awklog.awk directly
 
@@ -516,8 +530,8 @@ LC_ALL=C awk -v awklog_query='path(a, X)?' -v awklog_format=csv -f awklog.awk gr
 
 Every option has an `awklog_*` variable: `awklog_query` (several queries
 separated by newlines), `awklog_format`, `awklog_mode`, `awklog_sort`,
-`awklog_quiet`, `awklog_check`, `awklog_scan` (`-I`), `awklog_verbose` and
-`awklog_werror`. Each
+`awklog_quiet`, `awklog_check`, `awklog_scan` (`-I`), `awklog_cells` (`-L`),
+`awklog_steps` (`-S`), `awklog_verbose` and `awklog_werror`. Each
 can also be given as an `AWKLOG_*` environment variable, which is how the
 wrapper passes them. The environment is used because `awk -v` interprets
 backslash escapes in its value and would corrupt a query holding a `\n`
@@ -526,7 +540,9 @@ empty `-v` assignment counts as not given, so it cannot clear a setting the
 environment makes. Mind that same escape processing when passing a query
 with `-v` yourself. The on/off switches (`awklog_check`, `awklog_quiet`,
 `awklog_scan`, `awklog_sort` and `awklog_werror`) take `0` or `1`; any other
-value is a usage error rather than a quiet "off".
+value is a usage error rather than a quiet "off". The limits
+(`awklog_cells` and `awklog_steps`) take decimal digits, as `-L` and `-S`
+do; anything else, or a number past the limit's maximum, is a usage error.
 
 Three things the wrapper does are not done without it. It runs awk with
 `LC_ALL=C`, because awklog counts columns and lengths and compares text in
@@ -573,8 +589,63 @@ literal read only once, too: a query such as `edge(X, 5)?` builds a full
 index of `edge` on its second column, costing one scan and about one entry
 per row, though a single scan would have answered it.
 
-The join recurses once per body literal. Bodies of a dozen literals are tested
-and fine under every awk here.
+The join recurses once per body literal, so a statement (a rule body, a
+query or a constraint) holds at most 256 literals: `statement longer than 256
+literals`. An expression holds at most 128 steps, each operand and operator
+one (`expression longer than 128 steps`), and at most 32 levels of
+parentheses and unary minus (`expression nested more than 32 levels deep`).
+Each is a syntax error at the literal, step or level that is one too many.
+
+Every table that grows with the data is charged one **cell** per entry:
+stored tuples, negation projections, the rows a query or constraint has seen
+and the rows it keeps for sorting, and the lines held for standard output.
+Nothing is refunded. Past the cell limit, `-L` (2,097,152 by default, at most
+4,294,967,296; `-L 0` for none), the run stops with status 1:
+
+```text
+loop.dl:2:1: error: more than 2097152 cells in stratum 0; the program may not terminate or needs -L
+```
+
+Evaluating a stratum, the error is located at the stratum's first rule and
+names its number, which the program text fixes, so both engines report the
+same crossing; afterwards it is located at the constraint or query. A rule
+builds the projection of each negation with a `_` before its join, and is
+charged for it even when the join never reaches that negation, so that the
+cells a run takes are the same under both engines. Loading facts is charged
+too, under `-c` as well, since the limit guards memory and the facts take
+it; a crossing there is located at the fact and says only that the limit
+was crossed:
+
+```text
+big.dl:9:1: error: more than 2097152 cells while loading facts; the facts need a larger -L
+```
+
+The bytes of the stored values have a budget of
+256 per cell of the limit (536,870,912 by default), reported the same way as
+`more than 536870912 bytes of strings`. The default is a guard for memory,
+not a budget: a cell costs from about 450 bytes (mawk, a two-column tuple of
+integers) to about 2.2 KB (gawk, eight columns), so a run stopped by the
+default has taken about 1 to 2.5 GB under most programs, and up to about
+5 GB for wide tuples under gawk. The program text itself is not counted.
+Join indexes are not charged either: which ones a run builds depends on its
+plans, which differ between the engines, and each holds about one entry per
+row of its relation.
+
+A join that stores nothing grows no table, so the **step limit**, `-S`, counts
+the candidate tuples joins examine, and the comparisons sorts make, and
+stops the run past it:
+
+```text
+pairs.dl:3:1: error: more than 1000000 evaluation steps in stratum 0; the program may not terminate or needs -S
+```
+
+It is located at the rule whose join was running, or at the constraint or
+query, since step counts differ between the engines in any case. There is no step limit by default
+(`-S 0`), since how long a program deserves to run is the caller's call. The
+two engines examine different numbers of tuples, and so do runs with and
+without `-I`, so whether a run near the step limit crosses it depends on
+the engine. `-v` reports how many cells, bytes and steps a run used, which
+are the smallest limits it passes with ([Usage](#usage)).
 
 Output does not stream. Query rows are kept in memory and written only when
 the run is done, so that a failed run writes none (see
@@ -681,8 +752,11 @@ only as deep as the body is long. A negation is a single key lookup, because
 safety guarantees all its arguments but `_` are bound. With a `_`, the key is
 the values at the other positions, looked up in the relation's projection
 onto those positions: its rows reduced to them, as a set, built by one scan
-the first time a negation needs it and kept for the run, which is sound
-because a negated relation is complete. `-v` counts the projections built.
+before the first rule, query or constraint holding such a negation runs, and
+kept for the run, which is sound because a negated relation is complete.
+Building them before the join, rather than when it first reaches the
+negation, makes the projections, and the cells they take, the same under
+both engines. `-v` counts the projections built.
 A comparison is a test on the current bindings. A positive literal with
 nothing bound scans its whole relation. One with every argument bound, by
 variables or constants, is a single key lookup in the tuple store. One with
@@ -747,7 +821,8 @@ Each case in `tests/cases/` is a program with its expected output, which the
 semi-naive engine must also produce with `-I`. Every case also runs through
 both evaluators, and through the semi-naive one with `-I`, with the whole
 model dumped, and the three dumps must match; a run stopped by an error has
-no dump, and the three need only agree on its exit status. The dump sorts its
+no dump, and the three need only agree on its exit status. The dump is a
+test hook and is charged against neither `-L` nor `-S`. The dump sorts its
 lines with the same merge sort as `-s`, each line compared whole and
 bytewise, so its order rests on neither the engine nor the locale. Some cases
 are symlinks into `examples/`, so that the commands each example lists are

@@ -1,0 +1,3 @@
+% No rule runs; the query scans 6 tuples and its -s sort compares the rest.
+n(6). n(5). n(4). n(3). n(2). n(1).
+n(X)?

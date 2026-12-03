@@ -1,0 +1,10 @@
+% q's negation is reached only when a scans its delta first, which -D semi
+% does and -D naive never does, since c is empty and is planned first.  Its
+% projection is built before the join under both, so both cross -L in the
+% same place.
+b(1, 10). b(2, 20). b(3, 30).
+s(1). s(2). z(9).
+a(X) :- s(X), not z(X).
+c(X) :- a(X), X > 5.
+q(X) :- a(X), c(Y), not b(X, _).
+q(X)?

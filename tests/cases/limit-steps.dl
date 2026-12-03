@@ -1,0 +1,4 @@
+% Every pair of people: 16 candidate tuples for the second literal alone.
+person(ann). person(bob). person(cid). person(dan).
+pair(X, Y) :- person(X), person(Y).
+pair(ann, X)?

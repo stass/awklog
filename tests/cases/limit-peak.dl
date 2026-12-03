@@ -1,0 +1,5 @@
+% A run that needs exactly 30 cells, query output included.
+edge(1, 2). edge(2, 3). edge(3, 4). edge(4, 5). edge(5, 6).
+path(X, Y) :- edge(X, Y).
+path(X, Z) :- path(X, Y), edge(Y, Z).
+path(1, X)?

@@ -1,0 +1,4 @@
+% -c evaluates nothing but loads the facts, so it is held to -L as well.
+person(ann).
+person(bob).
+person(cid).
