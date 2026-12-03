@@ -122,6 +122,8 @@ function init(   code) {
 	# follows a violated constraint too, since evaluation did finish, but
 	# not an error or a failed evaluation, which stop the run.
 	opt_dump = opt_flag(awklog_dump, "dump")
+	# Whether the queries' rows reach standard output at all.
+	query_output = !opt_dump && !opt_quiet && !opt_export
 
 	if (opt_format != "text" && opt_format != "csv" && opt_format != "tsv")
 		usage_error("unknown output format: " opt_format)
@@ -4748,7 +4750,7 @@ function run_queries(   q) {
 # its exit status, and the queries, printing nothing, cannot change it or a
 # relation.
 function row_print(line) {
-	if (!opt_dump && !opt_quiet && !opt_export)
+	if (query_output)
 		output_add(line)
 }
 
@@ -4769,7 +4771,7 @@ function output_write(   j) {
 function query_run(r,   i) {
 	# Under -s the rows are kept and sorted once the last is in, since no
 	# order can be decided before then -- unless nothing will be printed.
-	query_find(r, opt_sort && !opt_quiet && !opt_dump && !opt_export)
+	query_find(r, opt_sort && query_output)
 	# No columns means a ground query -- including one whose only
 	# variables are anonymous, since those are never projected -- and a
 	# ground query answers true or false.
@@ -4840,6 +4842,10 @@ function query_emit(r,   k, n, key, row) {
 		found_add(r, n)
 		return
 	}
+	# A row nobody will see is not worth formatting; it has been counted
+	# and deduplicated above, which is all -v and a ground query need.
+	if (!query_output)
+		return
 	row = format_field(bind_val[rule_head_val[r, 1]])
 	for (k = 2; k <= n; k++)
 		row = row FIELDSEP format_field(bind_val[rule_head_val[r, k]])
