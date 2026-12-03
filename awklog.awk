@@ -121,9 +121,6 @@ function init(   code) {
 	else
 		FIELDSEP = " "
 
-	# The relation dump sorts its rows through sort(1).
-	SORTCMD = "sort"
-
 	src_n = 0
 	stat_lines = 0
 	pred_n = 0
@@ -1907,13 +1904,13 @@ function constraint_check(r,   where, width, rows, i, k, line) {
 		return query_rows > 0
 	}
 	width = rule_head_arity[r]
-	found_sort(width)
+	rows_sort(found_n, width)
 	for (i = 1; i <= found_n; i++) {
 		line = where ": error: constraint violated: "
 		for (k = 1; k <= width; k++)
 			line = line (k > 1 ? ", " : "") \
 				rule_var_name[r, rule_head_val[r, k]] "=" \
-				format_value(found_val[found_order[i], k])
+				format_value(found_val[sort_order[i], k])
 		stderr_line(line)
 	}
 	rows = found_n
@@ -1967,9 +1964,9 @@ function query_run(r,   i) {
 	# Each query is sorted on its own, so the blank-line-separated blocks
 	# stay intact.
 	if (found_keep) {
-		found_sort(rule_head_arity[r])
+		rows_sort(found_n, rule_head_arity[r])
 		for (i = 1; i <= found_n; i++)
-			row_print(found_format(found_order[i], rule_head_arity[r]))
+			row_print(found_format(sort_order[i], rule_head_arity[r]))
 		found_clear()
 	}
 }
@@ -2039,10 +2036,7 @@ function found_format(i, n,   k, row) {
 # the run ends.
 function found_clear() {
 	array_clear(found_val)
-	array_clear(found_rank)
-	array_clear(found_key)
-	array_clear(found_order)
-	array_clear(merge_tmp)
+	sort_clear()
 	found_n = 0
 }
 
@@ -2063,63 +2057,74 @@ function found_clear() {
 # output does not depend on the order evaluation found them in: it is the
 # same under both engines and under every awk.
 #
-# POSIX awk has no sort function, so this is a bottom-up merge sort over row
-# numbers: O(n log n) comparisons, and no recursion for a large result to
-# drive deep.
+# POSIX awk has no sort function, so rows_sort() is a bottom-up merge sort
+# over row numbers: O(n log n) comparisons, and no recursion for a large
+# result to drive deep.  It sorts whatever sits in sort_rank[] and
+# sort_key[], one rank and one key per column, worked out once per row
+# rather than at every comparison; the relation dump sorts its lines through
+# it too, each line one text column.
 
-# Keeps the current row, with each value's rank and key worked out once
-# rather than at every comparison of the sort.
+# Keeps the current row, with its values' ranks and keys.
 function found_add(r, n,   k, v) {
 	found_n++
 	for (k = 1; k <= n; k++) {
 		v = bind_val[rule_head_val[r, k]]
 		found_val[found_n, k] = v
-		found_rank[found_n, k] = value_rank(v)
-		found_key[found_n, k] = value_key(v)
+		sort_rank[found_n, k] = value_rank(v)
+		sort_key[found_n, k] = value_key(v)
 	}
 }
 
-function found_sort(width,   run, lo, mid, hi, i, j, k) {
-	for (i = 1; i <= found_n; i++)
-		found_order[i] = i
+# Puts the row numbers 1 to n into sort_order[] in the order of their
+# columns 1 to width.
+function rows_sort(n, width,   run, lo, mid, hi, i, j, k) {
+	for (i = 1; i <= n; i++)
+		sort_order[i] = i
 	# Merge neighbouring sorted runs of length run into runs twice as long,
 	# until one run holds everything.  [lo, mid) and [mid, hi] are the two
 	# runs being merged.
-	for (run = 1; run < found_n; run *= 2) {
-		for (lo = 1; lo + run <= found_n; lo += 2 * run) {
+	for (run = 1; run < n; run *= 2) {
+		for (lo = 1; lo + run <= n; lo += 2 * run) {
 			mid = lo + run
 			hi = lo + 2 * run - 1
-			if (hi > found_n)
-				hi = found_n
+			if (hi > n)
+				hi = n
 			i = lo
 			j = mid
 			for (k = lo; k <= hi; k++) {
 				# Take from the right run only when its head is
 				# strictly smaller, which keeps the sort stable.
 				if (j <= hi && (i >= mid ||
-				    found_cmp(found_order[j], found_order[i], width) < 0)) {
-					merge_tmp[k] = found_order[j]
+				    rows_cmp(sort_order[j], sort_order[i], width) < 0)) {
+					merge_tmp[k] = sort_order[j]
 					j++
 				} else {
-					merge_tmp[k] = found_order[i]
+					merge_tmp[k] = sort_order[i]
 					i++
 				}
 			}
 			for (k = lo; k <= hi; k++)
-				found_order[k] = merge_tmp[k]
+				sort_order[k] = merge_tmp[k]
 		}
 	}
 }
 
-# Negative, zero or positive as found row a sorts before, with or after b.
-function found_cmp(a, b, width,   k, order) {
+# Negative, zero or positive as row a sorts before, with or after row b.
+function rows_cmp(a, b, width,   k, order) {
 	for (k = 1; k <= width; k++) {
-		order = key_cmp(found_rank[a, k], found_key[a, k],
-			found_rank[b, k], found_key[b, k])
+		order = key_cmp(sort_rank[a, k], sort_key[a, k],
+			sort_rank[b, k], sort_key[b, k])
 		if (order != 0)
 			return order
 	}
 	return 0
+}
+
+function sort_clear() {
+	array_clear(sort_rank)
+	array_clear(sort_key)
+	array_clear(sort_order)
+	array_clear(merge_tmp)
 }
 
 # Negative, zero or positive as encoded value a sorts before, with or after b.
@@ -2290,63 +2295,46 @@ function csv_quote(s) {
 #
 # Every relation, whole, in an order that does not depend on the engine --
 # the test suite compares this between -D naive and -D semi, and the two
-# insert their tuples in different orders by construction.  Rows therefore go
-# through sort(1) rather than out as stored; the order only has to be the
-# same for both engines, not the typed order of -s.  A predicate's own line
-# carries its size, so that a relation the other engine left empty is a
-# difference and not a silence.
+# insert their tuples in different orders by construction.  Rows therefore
+# go out sorted rather than as stored, each line compared whole and bytewise
+# as one text column of rows_sort(); the order only has to be the same for
+# both engines, not the typed order of -s.  A predicate's own line carries
+# its size, so that a relation the other engine left empty is a difference
+# and not a silence.
 #
 # A value is printed with its type letter and always quoted, so that the
 # symbol foo, the string "foo" and the number 42 stay three distinct rows and
 # a value holding a newline stays on one line.
 
-function dump_relations(   p, k, a, t, line) {
-	# Nothing to dump means nothing opens the pipe, and closing one that
-	# was never opened would report a failure that never happened.
-	if (pred_n == 0)
-		return
-	# The rows reach the terminal through sort's stdout and not through
-	# awk's, so anything already printed has to be pushed out first or it
-	# could land after them.  All four tested awks happen to flush at the
-	# pipe themselves, but only fflush() makes that a guarantee.
-	fflush()
+function dump_relations(   p, k, a, t, line, n, i) {
+	n = 0
 	for (p = 1; p <= pred_n; p++) {
-		print predicate_label(p) "\t#\t" pred_tuple_count[p] | SORTCMD
+		n = dump_add(n, predicate_label(p) "\t#\t" pred_tuple_count[p])
 		for (k = 1; k <= pred_tuple_count[p]; k++) {
 			t = pred_tuple[p, k]
 			line = predicate_label(p)
 			for (a = 1; a <= pred_arity[p]; a++)
 				line = line "\t" dump_value(tuple_arg[t, a])
-			print line | SORTCMD
+			n = dump_add(n, line)
 		}
 	}
-	sort_close(SORTCMD, "the relation dump")
+	rows_sort(n, 1)
+	for (i = 1; i <= n; i++)
+		print sort_key[sort_order[i], 1]
+	sort_clear()
+}
+
+# Keeps a dump line as row n + 1 of the sort, ranked as text so that
+# key_cmp() compares it bytewise, and returns the new row count.
+function dump_add(n, line) {
+	n++
+	sort_rank[n, 1] = 3
+	sort_key[n, 1] = line
+	return n
 }
 
 function dump_value(v) {
 	return substr(v, 1, 1) text_quote(value_decode(substr(v, 3)))
-}
-
-# The rows leave through sort's stdout, so a sort that could not run takes
-# them with it, and the run would otherwise exit 0 having printed nothing.
-# Only two of the four tested awks report it -- mawk and gawk return 127
-# from close() on a failed pipe, BWK awk and gawk --posix return 0 -- but all
-# four return 0 on success, so the check never fires wrongly and catches the
-# failure where it can.
-#
-# Only ever called on a pipe that has been written to: close() of a command
-# that was never opened returns -1 on all four, which would read here as a
-# failure that never happened.
-function sort_close(cmd, what,   status) {
-	status = close(cmd)
-	if (status == 0)
-		return
-	# SIGPIPE is not a failure, it is the reader leaving early, and mawk
-	# and gawk report it here as 269 (256 + 13).  The modulus covers a host
-	# that returns the bare signal.
-	if (status % 256 == 13)
-		return
-	die("", "sort failed (status " status "): cannot produce " what)
 }
 
 # ------------------------------------------------------------ statistics ---

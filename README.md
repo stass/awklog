@@ -506,10 +506,9 @@ Keep to roughly one statement per line and this does not come up.
 ## Portability
 
 `awklog.awk` uses POSIX awk only: no gawk extensions, no arrays of arrays, no
-`asort`, no `length()` of an array, no whole-array `delete`. The one exception
-is `fflush()`, which POSIX added in its 2024 edition and every awk in
-practical use has long had. The wrapper is POSIX `sh`. The test suite runs
-every case under each of these, and all pass:
+`asort`, no `length()` of an array, no whole-array `delete`, and no external
+command. The wrapper is POSIX `sh`. The test suite runs every case under
+each of these, and all pass:
 
 - BWK awk 20200816 (macOS `/usr/bin/awk`)
 - mawk 1.3.4
@@ -643,7 +642,9 @@ make lint     # sh -n, awk parse check, and a grep for non-POSIX constructs
 Each case in `tests/cases/` is a program with its expected output, which the
 semi-naive engine must also produce with `-I`. Every case also runs through
 both evaluators, and through the semi-naive one with `-I`, with the whole
-model dumped, and the three dumps must match. Some cases are symlinks into
+model dumped, and the three dumps must match. The dump sorts its lines with
+the same merge sort as `-s`, each line compared whole and bytewise, so its
+order rests on neither the engine nor the locale. Some cases are symlinks into
 `examples/`, so that the commands each example lists are tested too. A case
 whose result rests on the awk itself, such as whether it compares bytes
 under a given locale, may list a second outcome that is also correct or name
