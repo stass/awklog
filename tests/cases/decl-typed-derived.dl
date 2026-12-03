@@ -1,0 +1,9 @@
+% -T: a relation only rules derive needs no declaration, even when it is
+% read; every relation a fact states is declared.
+#decl edge(from: symbol, to: symbol).
+edge(a, b).
+edge(b, c).
+step(X, Y) :- edge(X, Y).
+reach(X, Y) :- step(X, Y).
+reach(X, Z) :- reach(X, Y), step(Y, Z).
+reach(a, Z)?

@@ -1,0 +1,23 @@
+% Under -T every stated relation is declared, so one that no rule,
+% constraint or query reads is reported at its first fact: colur/1 is a
+% misspelt colour/1.  weight/2 has rules as well as facts, so only the
+% derived warning names it.  A constraint reads banned/0 and a -q query
+% reads size/2, so neither warns.
+#decl edge(from: symbol, to: symbol).
+#decl colour(node: symbol).
+#decl colur(node: symbol).
+#decl weight(node: symbol, w: integer).
+#decl banned().
+#decl size(node: symbol, n: integer).
+#decl flag().
+edge(a, b).
+colur(a).
+colur(b).
+weight(a, 3).
+banned.
+size(a, 1).
+flag.
+weight(X, 1) :- edge(X, _).
+red(X) :- edge(X, _), colour(X).
+:- banned, edge(b, _).
+red(X)?

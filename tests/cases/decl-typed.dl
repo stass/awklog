@@ -1,0 +1,7 @@
+% -T: every relation a fact states is declared, so the run goes ahead.
+% Constraints and queries need no declaration.
+#decl colour(node: symbol, name: symbol).
+colour(a, red).
+colour(b, blue).
+:- colour(X, green).
+colour(X, red)?

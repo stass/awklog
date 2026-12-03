@@ -1,0 +1,1 @@
+decl-typed-order.dl:5:1: error: size(b, two): column n holds integers, not the symbol two

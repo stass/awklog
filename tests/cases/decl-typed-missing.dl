@@ -1,0 +1,8 @@
+% -T: a relation that facts state needs a declaration, even when rules
+% also derive it; the error is at its first fact.
+#decl colour(node: symbol, name: symbol).
+colour(a, red).
+size(a, 4).
+size(b, 2).
+size(X, 1) :- colour(X, _).
+size(X, N)?

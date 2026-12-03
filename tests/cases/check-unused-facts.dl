@@ -1,6 +1,6 @@
-% A predicate defined only by facts draws no warning even though nothing
-% reads it: a fact file commonly carries relations a given program has no
-% use for.
+% Without -T, a predicate defined only by facts draws no warning even
+% though nothing reads it: a fact file commonly carries relations a given
+% program has no use for.  check-unused-stated pins the warning under -T.
 edge(a, b).
 colour(a, red).
 weight(a, b, 3).

@@ -1,0 +1,4 @@
+check-unused-stated.dl:21:23: warning: undefined predicate colour/1: no facts and no rules, treated as empty
+check-unused-stated.dl:14:1: warning: predicate colur/1 is stated but never used
+check-unused-stated.dl:19:1: warning: predicate flag/0 is stated but never used
+check-unused-stated.dl:20:1: warning: predicate weight/2 is derived but never used

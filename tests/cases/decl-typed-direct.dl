@@ -1,0 +1,5 @@
+% Run without the wrapper, -v awklog_typed=1 is -T.
+#decl colour(node: symbol, name: symbol).
+colour(a, red).
+size(a, 4).
+colour(X, Y)?

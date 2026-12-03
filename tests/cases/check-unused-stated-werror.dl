@@ -1,0 +1,9 @@
+% Under -T and -W, a stated relation nothing reads is an error, so a
+% misspelt fact relation stops the run: colur(c). was meant for colour/1.
+#decl colour(node: symbol).
+#decl colur(node: symbol).
+colour(a).
+colour(b).
+colur(c).
+red(X) :- colour(X).
+red(X)?

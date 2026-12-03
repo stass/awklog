@@ -1,0 +1,7 @@
+% Without -T a fact relation nothing reads draws no warning, even under -W:
+% a fact file commonly carries relations a given program has no use for.
+colour(a).
+colour(b).
+colur(c).
+red(X) :- colour(X).
+red(X)?

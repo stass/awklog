@@ -13,7 +13,7 @@ prog=${0##*/}
 
 usage() {
 	cat <<USAGE
-usage: $prog [-IWcnsv] [-D mode] [-F format] [-L cells] [-q query]
+usage: $prog [-ITWcnsv] [-D mode] [-F format] [-L cells] [-q query]
               [-S steps] [file ...]
 
   -c          check the program only; do not evaluate or print results
@@ -26,6 +26,7 @@ usage: $prog [-IWcnsv] [-D mode] [-F format] [-L cells] [-q query]
   -q query    run a query after loading the program; repeatable
   -s          sort each query's rows by value
   -S steps    stop past this many evaluation steps (default and 0: none)
+  -T          require declarations for stated relations; warn if one is unread
   -v          verbose diagnostics; repeatable
   -W          treat warnings as errors
 
@@ -90,10 +91,11 @@ query=
 queries=0
 cells=
 steps=
+typed=
 
 # getopts runs silent (the leading ":"), so that the shell does not report an
 # unknown option byte raw; the wrapper names it through to_stderr instead.
-while getopts :cD:F:hIL:nq:sS:vW opt; do
+while getopts :cD:F:hIL:nq:sS:TvW opt; do
 	case $opt in
 	c)	check=1 ;;
 	D)	mode=$OPTARG ;;
@@ -111,6 +113,7 @@ $OPTARG"
 		queries=$((queries + 1)) ;;
 	s)	sort=1 ;;
 	S)	limit_check S "$OPTARG"; steps=$OPTARG ;;
+	T)	typed=1 ;;
 	v)	verbose=$((verbose + 1)) ;;
 	W)	werror=1 ;;
 	:)	complain "option -$OPTARG needs a value"
@@ -214,12 +217,13 @@ AWKLOG_QUIET=$quiet
 AWKLOG_SCAN=$scan
 AWKLOG_SORT=$sort
 AWKLOG_STEPS=$steps
+AWKLOG_TYPED=$typed
 AWKLOG_VERBOSE=$verbose
 AWKLOG_WERROR=$werror
 AWKLOG_STDERR=${AWKLOG_STDERR:-/dev/stderr}
 export AWKLOG_CELLS AWKLOG_CHECK AWKLOG_FORMAT AWKLOG_MODE AWKLOG_QUERY \
 	AWKLOG_QUIET AWKLOG_SCAN AWKLOG_SORT AWKLOG_STDERR AWKLOG_STEPS \
-	AWKLOG_VERBOSE AWKLOG_WERROR
+	AWKLOG_TYPED AWKLOG_VERBOSE AWKLOG_WERROR
 
 # -s orders strings bytewise, and BWK awk and gawk --posix compare strings
 # by the locale's collation, so the locale is C whatever the environment

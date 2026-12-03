@@ -1,0 +1,1 @@
+check-unused-stated-werror.dl:7:1: error: predicate colur/1 is stated but never used

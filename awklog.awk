@@ -107,6 +107,7 @@ function init(   code) {
 	opt_sort = opt_flag(awklog_sort, "sort")
 	opt_werror = opt_flag(awklog_werror, "werror")
 	opt_scan = opt_flag(awklog_scan, "scan")
+	opt_typed = opt_flag(awklog_typed, "typed")
 	opt_verbose = opt_num(awklog_verbose, "AWKLOG_VERBOSE", 0)
 	# Undocumented, and deliberately absent from the wrapper: the test
 	# harness sets it to have every relation printed after evaluation, so
@@ -228,6 +229,7 @@ function init(   code) {
 	stat_rules = 0
 	stat_undefined = 0
 	stat_unused = 0
+	stat_unused_stated = 0
 	stat_derived_facts = 0
 	stat_rule_runs = 0
 	stat_tuple_scans = 0
@@ -2137,6 +2139,32 @@ function decl_resolve(   d, k, key, p) {
 	}
 }
 
+# Under -T every relation a fact states is declared, whether or not rules
+# also derive it, so every stated value is typed.  A relation only rules
+# derive is a helper and needs none: its values come from rules over typed
+# ones.
+function decl_typed_fact(r, p) {
+	if (!(p in decl_of))
+		die(source_where(rule_line[r], rule_col[r]), "error: " \
+			predicate_label(p) " has no declaration, and -T " \
+			"requires one")
+}
+
+# Every relation a declaration names as a column's domain, as the keys of
+# read: checking the declaration reads its rows, so under -T a stated
+# relation used only as a domain is not unused.  This includes the domain
+# of a some or one clause, which is always its column's.
+function decl_domain_reads(read,   d, k, e) {
+	for (d = 1; d <= decl_n; d++)
+		for (k = 1; k <= decl_arity[d]; k++) {
+			if (!((d, k) in decl_col_dom))
+				continue
+			e = decl_by_name[decl_col_dom[d, k]]
+			if (decl_pred[e] != 0)
+				read[decl_pred[e]] = 1
+		}
+}
+
 # The base type of domain-typed column k of declaration d: that of the
 # domain's first column, followed through domains.  A chain longer than
 # there are declarations has gone round a cycle.
@@ -2621,6 +2649,10 @@ function load_facts(   r, p, n, k, name, argv) {
 			}
 			argv[k] = rule_head_val[r, k]
 		}
+		# Checked as each fact is stored, so the first offending fact in
+		# source order is the one reported, undeclared or ill-typed.
+		if (opt_typed)
+			decl_typed_fact(r, p)
 		# Stale argv entries past n are never read: the key stops at n.
 		charge_at(r, -1)
 		tuple_add(p, n, argv, r)
@@ -2952,26 +2984,46 @@ function check_undefined(   r, i, p) {
 # too, but it would also flag every predicate that only feeds an unused one,
 # and the misspelt head is the case that matters.
 #
-# Facts are exempt: a fact file commonly carries relations a given program
-# has no use for, just as a missing one is tolerated above.  A predicate is
-# reported once, at the head of its first rule, so the warnings come out in
-# the source order of those rules.
-function check_unused(   r, i, p, read, reported) {
-	for (r = 1; r <= rule_n; r++)
-		for (i = 1; i <= rule_body_n[r]; i++)
-			if (lit_reads_pred(r, i))
-				read[rule_lit_pred[r, i]] = 1
+# A predicate only facts state is checked only under -T.  A plain run
+# commonly loads a fact file with relations a given program has no use for,
+# just as a missing one is tolerated above; under -T every stated relation
+# is declared, so the program says what it holds, and an unread one is most
+# likely misspelt: colur(red). next to rules that read colour/1.  One that
+# rules also define draws only the derived warning.  Each predicate is
+# reported once, a derived one at its first rule and a stated one at its
+# first fact, so the warnings of both kinds come out in source order.
+function check_unused(   read, domain_read, r, p, reported) {
+	unused_reads(read)
+	if (opt_typed)
+		decl_domain_reads(domain_read)
 	for (r = 1; r <= rule_n; r++) {
-		if (rule_is_fact[r] || rule_is_query[r])
+		if (rule_is_query[r])
 			continue
 		p = rule_head_pred[r]
 		if ((p in read) || (p in reported))
 			continue
-		reported[p] = 1
-		stat_unused++
-		warn(source_where(rule_line[r], rule_col[r]),
-			"predicate " predicate_label(p) " is derived but never used")
+		if (!rule_is_fact[r]) {
+			reported[p] = 1
+			stat_unused++
+			warn(source_where(rule_line[r], rule_col[r]), "predicate " \
+				predicate_label(p) " is derived but never used")
+		} else if (opt_typed && !(p in pred_has_rule) &&
+		    !(p in domain_read)) {
+			reported[p] = 1
+			stat_unused_stated++
+			warn(source_where(rule_line[r], rule_col[r]), "predicate " \
+				predicate_label(p) " is stated but never used")
+		}
 	}
+}
+
+# Every predicate some body literal reads, as the keys of read, in which
+# queries and -q count.
+function unused_reads(read,   r, i) {
+	for (r = 1; r <= rule_n; r++)
+		for (i = 1; i <= rule_body_n[r]; i++)
+			if (lit_reads_pred(r, i))
+				read[rule_lit_pred[r, i]] = 1
 }
 
 # How a statement is named in a diagnostic.  A labelled constraint is named
@@ -5033,6 +5085,8 @@ function print_stats(   p) {
 		note(stat_undefined " undefined predicate(s) treated as empty")
 	if (stat_unused > 0)
 		note(stat_unused " derived predicate(s) never used")
+	if (stat_unused_stated > 0)
+		note(stat_unused_stated " stated predicate(s) never used")
 	# Only -c skips evaluation, so these would otherwise print a row of
 	# zeros that reads as a result rather than as "not run".
 	if (!opt_check) {

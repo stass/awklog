@@ -1,0 +1,7 @@
+% -T: facts are checked in source order, so an ill-typed fact is reported
+% before a later fact of an undeclared relation.
+#decl size(node: symbol, n: integer).
+size(a, 4).
+size(b, two).
+colour(a, red).
+size(X, N)?

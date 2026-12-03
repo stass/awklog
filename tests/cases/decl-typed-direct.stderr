@@ -1,0 +1,1 @@
+decl-typed-direct.dl:4:1: error: size/2 has no declaration, and -T requires one

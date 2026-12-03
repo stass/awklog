@@ -64,7 +64,7 @@ install under any prefix finds its own interpreter.
 ## Usage
 
 ```text
-usage: awklog [-IWcnsv] [-D mode] [-F format] [-L cells] [-q query]
+usage: awklog [-ITWcnsv] [-D mode] [-F format] [-L cells] [-q query]
               [-S steps] [file ...]
 
   -c          check the program only; do not evaluate or print results
@@ -77,6 +77,7 @@ usage: awklog [-IWcnsv] [-D mode] [-F format] [-L cells] [-q query]
   -q query    run a query after loading the program; repeatable
   -s          sort each query's rows by value
   -S steps    stop past this many evaluation steps (default and 0: none)
+  -T          require declarations for stated relations; warn if one is unread
   -v          verbose diagnostics; repeatable
   -W          treat warnings as errors
 
@@ -129,6 +130,11 @@ its bytes divided by 256, rounded up, and fails with less (a limit is at
 least 1, since 0 means none). Steps depend on the engine (`-D`) and on `-I`;
 cells and bytes do not. `-c` evaluates nothing, so it prints neither this
 line nor the one before it.
+
+When there are any, `-v` also counts constraints, declarations, duplicate
+facts and the warnings: `undefined predicate(s) treated as empty`,
+`derived predicate(s) never used` and, under `-T`, `stated predicate(s)
+never used`.
 
 `-D naive` selects the naive evaluator, which re-runs every rule until nothing
 changes. It computes exactly what the default semi-naive evaluator does, only
@@ -456,6 +462,15 @@ declaration whose name nothing uses is no error, and a declaration defines
 nothing: a declared relation that no fact or rule defines but a body reads
 still draws the undefined-predicate warning.
 
+**`-T`** makes the declarations complete for every value a program states:
+each relation that at least one fact states must be declared, whether or
+not rules also derive it, and the first fact of one that is not stops the
+run (`size/2 has no declaration, and -T requires one`). A relation that
+rules only derive is a helper and needs none, since its values come from
+rules over stated ones, and nor does a relation that is only read.
+Under `-T` a stated relation that nothing reads is reported too (see
+[Semantics](#semantics)), so `-T -W` refuses a misspelt fact relation.
+
 **When a row is stored**, every value must have its column's type, and an
 integer in an interval column must lie within the interval. A fact that breaks this stops the run
 at that fact, before evaluation; a row a rule derives stops it at the rule,
@@ -540,8 +555,9 @@ a row the declaration refuses (`the rule derives seen(d, X), but d is not
 a value of reach (column name of seen/2)`).
 
 A declaration adds no rule and no fact, so deleting the declarations from a
-program that runs leaves its result unchanged. `-v` counts declarations and
-`-v -v` marks each declared predicate.
+program that runs leaves its result unchanged, unless the run asks for them
+with `-T`. `-v` counts declarations and `-v -v` marks each declared
+predicate.
 
 ## Semantics
 
@@ -649,6 +665,14 @@ rules in a file, and of literals in a body, does not change the result.
   reported at the head of its first rule. Such a rule computes nothing anyone
   sees, and the usual cause is a misspelt head, which would otherwise
   quietly drop the check the rule was written to be.
+- **Under `-T`, a stated predicate nothing reads draws a warning.** A
+  predicate that only facts state, and that no rule, constraint or query
+  reads and no declaration names as a column's domain, is reported at its
+  first fact, so `colur(red).` next to a program that reads `colour/1`
+  fails under `-W`. Without `-T` a fact file may carry relations a given
+  program has no use for, and such a predicate draws no warning; one that
+  rules also define draws only the derived-predicate warning. Both kinds
+  of warning come out in source order.
 - **Constraints** run once every stratum is complete, before any query. A
   row that satisfies a constraint's body is a violation; a binding whose
   expression fails is not one, but stops the run as a failure. Every
@@ -803,6 +827,7 @@ or change the exit status. The warnings are:
 
 - an undefined predicate ([Semantics](#semantics));
 - a derived predicate nothing reads ([Semantics](#semantics));
+- under `-T`, a stated predicate nothing reads ([Semantics](#semantics));
 - a literal a declaration makes always true ([The language](#the-language)).
 
 **`-W`** treats warnings as errors. Each is reported with `error:` in place
@@ -868,18 +893,19 @@ LC_ALL=C awk -v awklog_query='path(a, X)?' -v awklog_format=csv -f awklog.awk gr
 Every option has an `awklog_*` variable: `awklog_query` (several queries
 separated by newlines), `awklog_format`, `awklog_mode`, `awklog_sort`,
 `awklog_quiet`, `awklog_check`, `awklog_scan` (`-I`), `awklog_cells` (`-L`),
-`awklog_steps` (`-S`), `awklog_verbose` and `awklog_werror`. Each
-can also be given as an `AWKLOG_*` environment variable, which is how the
-wrapper passes them. The environment is used because `awk -v` interprets
-backslash escapes in its value and would corrupt a query holding a `\n`
-inside a string. When both are set, `-v` wins, unless its value is empty: an
-empty `-v` assignment counts as not given, so it cannot clear a setting the
-environment makes. Mind that same escape processing when passing a query
-with `-v` yourself. The on/off switches (`awklog_check`, `awklog_quiet`,
-`awklog_scan`, `awklog_sort` and `awklog_werror`) take `0` or `1`; any other
-value is a usage error rather than a quiet "off". The limits
-(`awklog_cells` and `awklog_steps`) take decimal digits, as `-L` and `-S`
-do; anything else, or a number past the limit's maximum, is a usage error.
+`awklog_steps` (`-S`), `awklog_typed` (`-T`), `awklog_verbose` and
+`awklog_werror`. Each can also be given as an `AWKLOG_*` environment
+variable, which is how the wrapper passes them. The environment is used
+because `awk -v` interprets backslash escapes in its value and would
+corrupt a query holding a `\n` inside a string. When both are set, `-v`
+wins, unless its value is empty: an empty `-v` assignment counts as not
+given, so it cannot clear a setting the environment makes. Mind that same
+escape processing when passing a query with `-v` yourself. The on/off
+switches (`awklog_check`, `awklog_quiet`, `awklog_scan`, `awklog_sort`,
+`awklog_typed` and `awklog_werror`) take `0` or `1`; any other value is a
+usage error rather than a quiet "off". The limits (`awklog_cells` and
+`awklog_steps`) take decimal digits, as `-L` and `-S` do; anything else, or
+a number past the limit's maximum, is a usage error.
 
 Three things the wrapper does are not done without it. It runs awk with
 `LC_ALL=C`, because awklog counts columns and lengths and compares text in
@@ -1118,9 +1144,9 @@ with the file and line number each came from. All the real work happens in
    group is checked first, on its own: its atom and its shared variables
    bind everything its filters read. This ignores the
    order the body is written in, because evaluation reorders it anyway. The
-   same stage warns about a predicate that is read but never defined, and
-   one that is derived but never read, and runs the static checks of
-   declared columns.
+   same stage warns about a predicate that is read but never defined, one
+   that is derived but never read, and under `-T` one that only facts state
+   and nothing reads, and runs the static checks of declared columns.
 4. **Stratify.** Build the predicate dependency graph (an edge from each rule
    head to each body predicate, marked positive or negative; every atom
    inside an aggregate's braces gives a negative edge) and take its
@@ -1166,15 +1192,19 @@ leaving the spelling to the host awk.
 **Declarations steer nothing.** The one function that stores a tuple checks
 a new row of a declared relation against its column types first, the
 static checks read declared columns, and the domain and multiplicity checks
-run at check points between the strata; nothing that plans or evaluates reads a
-declaration, and `make lint` checks that only the store and functions
-named `decl_*` or `static_*` do, and that a `decl_*` function is called
-elsewhere only to parse a declaration, attach it, run a check point and
-report `-v` statistics. Each of these can only refuse or report, so
-deleting a declaration can only remove an error or a warning. A row's base
-type is checked once, when it is first stored, so the check costs the same
-under either evaluator and is not charged against `-L` or `-S` beyond the
-row itself. A check at a check point reads complete relations only, so it
+run at check points between the strata; nothing that plans or evaluates
+reads a declaration, and `make lint` checks that only the store and
+functions named `decl_*` or `static_*` do, and that a `decl_*` function is
+called elsewhere only to parse a declaration, attach it, run a check point,
+report `-v` statistics and, under `-T`, require a fact's declaration and
+find the relations declarations use as domains. Each of these can only
+refuse or report, so deleting a declaration can only remove an error or a
+warning, except under `-T`: there deleting a stated relation's declaration
+is an error of its own, and deleting the one declaration that uses a
+stated relation as a domain leaves that relation unread. A row's base type
+is checked once, when it is first stored, so the check costs the same under
+either evaluator and is not charged against `-L` or `-S` beyond the row
+itself. A check at a check point reads complete relations only, so it
 sees the same rows under either evaluator, and what it charges does not
 depend on the evaluator either. A domain check looks values up in the domain's
 projection onto its first column, which is built and charged like a

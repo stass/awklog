@@ -1,0 +1,10 @@
+% -T -W: a stated relation that a declaration names as a column's domain
+% is read when the declaration is checked, so node/1 draws no warning
+% though no rule, constraint or query names it.
+#decl node(n: symbol).
+node(a).
+node(b).
+#decl edge(from: node, to: node).
+edge(a, b).
+reach(X, Y) :- edge(X, Y).
+reach(X, Y)?

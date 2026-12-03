@@ -1,0 +1,9 @@
+% -v counts the stated relations nothing reads.
+#decl colour(node: symbol).
+#decl colur(node: symbol).
+#decl shade(node: symbol).
+colour(a).
+colur(b).
+shade(c).
+red(X) :- colour(X).
+red(X)?
