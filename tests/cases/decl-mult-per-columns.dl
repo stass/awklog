@@ -1,0 +1,4 @@
+% A key of two columns: one room holds one course at a time.
+#decl slot(course: symbol, room: symbol, hour: 9..17) lone per (room, hour).
+slot(mth101, r1, 9). slot(phy101, r1, 9). slot(che101, r1, 10).
+slot(che101, r2, 9). slot(bio101, r1, 10).

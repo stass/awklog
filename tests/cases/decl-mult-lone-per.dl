@@ -1,0 +1,5 @@
+% Two rows for one key: each key held twice or more is reported once, in the
+% order of its first row in the -s order, quoting every row that holds it.
+#decl manager(emp: symbol, boss: symbol) lone per emp.
+manager(dan, eve). manager(ann, bob). manager(cat, bob).
+manager(dan, bob). manager(ann, cat). manager(dan, cat).

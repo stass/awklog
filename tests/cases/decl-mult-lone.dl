@@ -1,0 +1,5 @@
+% lone without per: at most one row in the whole relation.
+#decl term(name: symbol, year: integer) lone.
+#decl note(text: string) lone.
+term(spring, 2024). term(fall, 2024).
+note("only one").

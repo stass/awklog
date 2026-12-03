@@ -1,0 +1,4 @@
+% A relation without columns holds at most one row, so lone on it always
+% holds and is refused.
+#decl flag() lone.
+flag().

@@ -1,0 +1,5 @@
+% Every employee has exactly one manager: a duplicate and a missing one.
+#decl employee(name: symbol).
+#decl manager(emp: employee, boss: employee) one per emp.
+employee(ann). employee(bob). employee(cat). employee(dan).
+manager(ann, bob). manager(ann, cat). manager(bob, cat). manager(cat, dan).

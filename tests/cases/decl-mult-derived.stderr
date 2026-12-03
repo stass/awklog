@@ -1,0 +1,1 @@
+decl-mult-derived.dl:6:1: error: chain: 2 rows for emp=ann (lone per emp): chain(ann, bob), chain(ann, cat)

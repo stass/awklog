@@ -1,0 +1,4 @@
+% some per a column needs the column's set of values, so the column must be
+% typed by a declared relation.
+#decl taught(course: symbol, teacher: symbol) some per course.
+taught(mth101, ann).

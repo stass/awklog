@@ -1,0 +1,6 @@
+% Each value of the domain needs a row; a value the domain holds in several
+% rows is reported once, and the values come in order.
+#decl course(code: symbol, part: integer).
+#decl taught(course: course, teacher: symbol) some per course.
+course(phy101, 1). course(mth101, 1). course(che101, 1). course(che101, 2).
+taught(mth101, ann).

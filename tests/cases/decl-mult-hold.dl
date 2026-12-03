@@ -1,0 +1,19 @@
+% Every clause holds: the queries run as without the clauses.  A key may be
+% several columns, and a column name may be capitalized.
+#decl employee(name: symbol).
+#decl manager(emp: employee, boss: employee) lone per emp.
+#decl office(emp: employee, room: symbol) some per emp.
+#decl course(code: symbol).
+#decl slot(Course: course, Room: symbol, Hour: 9..17) one per Course, lone per (Room, Hour).
+#decl term(name: symbol) one.
+#decl note(text: string) lone.
+#decl staff(name: symbol) some.
+employee(ann). employee(bob). employee(cat).
+manager(ann, bob). manager(bob, cat).
+office(ann, a1). office(bob, b2). office(cat, b2). office(cat, c3).
+course(mth101). course(phy101).
+slot(mth101, r1, 9). slot(phy101, r1, 10).
+term(fall).
+staff(ann). staff(bob).
+manager(E, B)?
+slot(C, R, H)?

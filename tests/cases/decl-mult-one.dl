@@ -1,0 +1,4 @@
+% one without per: no row, and two rows.
+#decl term(name: symbol) one.
+#decl head(name: symbol) one.
+head(ann). head(bob).

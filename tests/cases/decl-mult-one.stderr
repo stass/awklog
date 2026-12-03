@@ -1,0 +1,2 @@
+decl-mult-one.dl:2:1: error: term: no row (one)
+decl-mult-one.dl:3:1: error: head: 2 rows (one): head(ann), head(bob)

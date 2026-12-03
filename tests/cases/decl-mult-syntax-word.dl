@@ -1,0 +1,1 @@
+#decl manager(emp: symbol, boss: symbol) unique per emp.

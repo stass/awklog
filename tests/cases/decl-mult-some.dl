@@ -1,0 +1,7 @@
+% some without per: the relation has a row.  A declared relation no
+% statement names is empty, so it violates too.
+#decl staff(name: symbol) some.
+#decl room(code: symbol) some.
+#decl course(code: symbol) some.
+course(mth101).
+room(X)?

@@ -1,0 +1,10 @@
+% Everything due at one check point is reported: declarations in source
+% order, for each its domains and then its clauses.  Here the domain is
+% derived, so both declarations wait for the end of its stratum.
+#decl course(code: symbol).
+#decl taught(course: course, teacher: symbol) one per course.
+#decl room(course: course, code: symbol) one per course.
+offered(mth101). offered(phy101). offered(che101).
+course(C) :- offered(C).
+taught(mth101, ann). taught(mth101, bob). taught(bio101, cat).
+room(phy101, r1). room(phy101, r2).

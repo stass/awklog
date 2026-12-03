@@ -1,0 +1,1 @@
+decl-mult-lone-nullary.dl:3:14: error: lone: flag has no columns, so it always holds

@@ -1,0 +1,3 @@
+% Two clauses over the same columns: one per emp already says lone per emp.
+#decl employee(name: symbol).
+#decl manager(emp: employee, boss: employee) lone per emp, one per emp.

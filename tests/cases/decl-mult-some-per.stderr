@@ -1,0 +1,2 @@
+decl-mult-some-per.dl:4:1: error: taught: no row for course=che101 (some per course)
+decl-mult-some-per.dl:4:1: error: taught: no row for course=phy101 (some per course)

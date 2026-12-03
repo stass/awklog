@@ -1,0 +1,13 @@
+% A derived relation is checked at the end of its stratum, once its domain
+% is complete too; the facts checked before stratum 0 pass, and the
+% stratum after the violation does not run.
+#decl employee(name: symbol).
+#decl reports(emp: employee, boss: employee) lone per emp.
+#decl chain(emp: employee, top: employee) lone per emp.
+employee(ann). employee(bob). employee(cat).
+reports(ann, bob). reports(bob, cat).
+chain(E, B) :- reports(E, B).
+chain(E, T) :- reports(E, B), chain(B, T).
+lonely(E) :- employee(E), not chain(E, _).
+chain(E, T)?
+lonely(E)?

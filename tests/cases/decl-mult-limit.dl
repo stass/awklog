@@ -1,0 +1,5 @@
+% The counting pass of a lone clause keeps a cell for each key, charged
+% before it reports anything, so a run at the limit stops at the check.
+#decl enrolled(student: symbol, course: symbol) lone per student.
+enrolled(ann, mth101). enrolled(bob, mth101). enrolled(cat, phy101).
+enrolled(dan, phy101). enrolled(eve, che101). enrolled(ann, che101).

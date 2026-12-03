@@ -1,0 +1,2 @@
+decl-mult-per-columns.dl:2:1: error: slot: 2 rows for room=r1, hour=10 (lone per (room, hour)): slot(bio101, r1, 10), slot(che101, r1, 10)
+decl-mult-per-columns.dl:2:1: error: slot: 2 rows for room=r1, hour=9 (lone per (room, hour)): slot(mth101, r1, 9), slot(phy101, r1, 9)

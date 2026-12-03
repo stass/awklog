@@ -1,0 +1,1 @@
+decl-mult-some-plain.dl:3:47: error: some per course: column course is not typed by a declared relation, so it has no values to require

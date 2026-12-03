@@ -37,9 +37,9 @@ END {
 	check_program()
 	stratify()
 	decl_plan()
-	# A domain violation, like a violated constraint, stops evaluation and
-	# the queries, but the run still ends normally: the dump shows the
-	# relations as far as they were computed.
+	# A declaration's violation, like a violated constraint, stops
+	# evaluation and the queries, but the run still ends normally: the
+	# dump shows the relations as far as they were computed.
 	complete = decl_point(-1) == 0
 	if (!opt_check) {
 		if (complete)
@@ -244,6 +244,7 @@ function init(   code) {
 	charge_rule = 0
 	charge_stratum = -1
 	charge_loading = 0
+	charge_decl = 0
 	charge_off = 0
 	step_rule = 0
 	expr_depth = 0
@@ -1043,9 +1044,13 @@ function step_take() {
 # ends with the same cells under both engines, so a cell limit is crossed in
 # the same stratum whichever engine runs.  A step crossing is reported at the
 # rule whose join was running instead, since step counts differ between the
-# engines anyway.  Loading facts only stores what the program states, so a
-# crossing there says nothing about termination.
+# engines anyway.  Loading facts only stores what the program states, and
+# checking declarations only counts what the relations hold, so a crossing
+# in either says nothing about termination; a check's crossing is located
+# at the declaration being checked.
 function limit_die(what, flag,   r, where) {
+	if (charge_decl > 0)
+		decl_limit_die(charge_decl, what, flag)
 	r = charge_rule
 	if (flag == "-S" && step_rule > 0)
 		r = step_rule
@@ -1918,9 +1923,15 @@ function expect(kind, what) {
 #	decl_const_*[i]		each constant written in a domain-typed
 #				column, recorded by the static checks
 #	decl_due*[s, j]		what decl_point(s) checks (decl_plan())
+#	decl_mul_n[d]		its multiplicity clauses, in source order
+#	decl_mul_word[d, j]	"lone", "one" or "some"
+#	decl_mul_mask[d, j]	the columns after its per, as a projection mask
+#	decl_mul_col[d, j]	the column of "some per c" or "one per c"
+#	decl_mul_text[d, j]	the clause as messages quote it
 
-# declaration := "#decl" name "(" [column ("," column)*] ")" "."
-function decl_parse(query_only,   d, seen) {
+# declaration := "#decl" name "(" [column ("," column)*] ")"
+#	[clause ("," clause)*] "."
+function decl_parse(query_only,   d, seen, clauses) {
 	lex_next()
 	if (query_only)
 		die(source_where(tok_ln, tok_col),
@@ -1935,6 +1946,7 @@ function decl_parse(query_only,   d, seen) {
 	decl_by_name[tok_text] = d
 	decl_name[d] = tok_text
 	decl_arity[d] = 0
+	decl_mul_n[d] = 0
 	expect("(", "'('")
 	while (lex_peek() != ")") {
 		if (decl_arity[d] > 0)
@@ -1943,7 +1955,96 @@ function decl_parse(query_only,   d, seen) {
 		decl_parse_column(d, decl_arity[d], seen)
 	}
 	lex_next()
-	expect(".", "'.'")
+	for (clauses = 0; lex_peek() != "."; clauses++) {
+		if (clauses > 0)
+			expect(",", "',' or '.'")
+		else if (pk_kind != "IDENT")
+			expect(".", "'.'")
+		decl_parse_clause(d)
+	}
+	lex_next()
+}
+
+# clause := ("lone" | "one" | "some") ["per" columns], as clause j of
+# declaration d.  The words are Alloy's multiplicities: lone is at most one
+# row, some at least one, one exactly one.  The columns are kept as a
+# projection mask, which is also what two clauses must not share.
+function decl_parse_clause(d,   where, j, n, text) {
+	lex_next()
+	where = source_where(tok_ln, tok_col)
+	if (tok_kind != "IDENT" ||
+	    (tok_text != "lone" && tok_text != "one" && tok_text != "some"))
+		die(where, "syntax error: expected lone, one or some, found " \
+			token_desc(tok_kind, tok_text))
+	j = ++decl_mul_n[d]
+	decl_mul_word[d, j] = tok_text
+	n = decl_parse_per(d, j)
+	text = decl_mul_text[d, j]
+	if (decl_mul_word[d, j] == "lone" && decl_arity[d] == 0)
+		die(where, "error: " text ": " decl_name[d] " has no columns, " \
+			"so it always holds")
+	if (decl_mul_word[d, j] == "lone" && n == decl_arity[d])
+		die(where, "error: " text " names every column of " \
+			decl_name[d] ", so it always holds")
+	if (decl_mul_word[d, j] != "lone" && n > 1)
+		die(where, "error: " text ": some and one take one column")
+	if (decl_mul_word[d, j] != "lone" && n == 1 &&
+	    !((d, decl_mul_col[d, j]) in decl_col_dom))
+		die(where, "error: " text ": column " \
+			decl_col_name[d, decl_mul_col[d, j]] " is not typed by " \
+			"a declared relation, so it has no values to require")
+	for (n = 1; n < j; n++)
+		if (decl_mul_mask[d, n] == decl_mul_mask[d, j])
+			die(where, "error: " decl_mul_text[d, n] " and " text \
+				" name the same columns")
+}
+
+# ["per" (name | "(" name ("," name)* ")")] after clause j of declaration d:
+# sets the clause's mask, text and column, and returns how many columns it
+# names.
+function decl_parse_per(d, j,   n, names) {
+	decl_mul_mask[d, j] = projection_mask(decl_arity[d], 0)
+	decl_mul_text[d, j] = decl_mul_word[d, j]
+	if (lex_peek() != "IDENT" || pk_text != "per")
+		return 0
+	lex_next()
+	if (lex_peek() != "(") {
+		names = decl_parse_per_column(d, j)
+		n = 1
+	} else {
+		lex_next()
+		names = decl_parse_per_column(d, j)
+		for (n = 1; lex_peek() == ","; n++) {
+			lex_next()
+			names = names ", " decl_parse_per_column(d, j)
+		}
+		expect(")", "',' or ')'")
+		names = "(" names ")"
+	}
+	decl_mul_text[d, j] = decl_mul_word[d, j] " per " names
+	return n
+}
+
+# One column name after the per of clause j of declaration d: marks it in
+# the clause's mask and returns it.
+function decl_parse_per_column(d, j,   where, name, k, mask) {
+	lex_next()
+	where = source_where(tok_ln, tok_col)
+	name = tok_text
+	if (tok_kind != "IDENT" && tok_kind != "VAR")
+		die(where, "syntax error: expected a column name, found " \
+			token_desc(tok_kind, tok_text))
+	for (k = 1; k <= decl_arity[d]; k++)
+		if (decl_col_name[d, k] == name)
+			break
+	if (k > decl_arity[d])
+		die(where, "error: " decl_name[d] " has no column " name)
+	mask = decl_mul_mask[d, j]
+	if (substr(mask, k, 1) == "1")
+		die(where, "error: column name repeats: " name)
+	decl_mul_mask[d, j] = substr(mask, 1, k - 1) "1" substr(mask, k + 1)
+	decl_mul_col[d, j] = k
+	return name
 }
 
 # column := name ":" type, as column k of declaration d; seen holds the
@@ -2113,25 +2214,28 @@ function decl_column_noun(p, k) {
 
 # A domain-typed column holds only values of its domain's first column:
 # with #decl enrolled(student: student, course: course), every course in
-# enrolled is one that course/1 lists.  That reads whole relations, so it
-# waits for the declaration's check point, the first moment its relation and
+# enrolled is one that course/1 lists.  A multiplicity clause bounds how
+# many rows a relation has for each key: with one per emp, each employee has
+# exactly one.  Both read whole relations, so they wait for the
+# declaration's check point, the first moment its relation and
 # the domains its columns name are all complete: point -1, before stratum 0,
 # for a relation without rules, else the end of its stratum.  The checks are
 # thus interleaved with the strata, but read only relations no later
 # stratum changes, and can only stop the run.
 #
-# A row outside its domain is a fact about the data, so, as for constraints,
-# every violation due at a point is reported -- declarations in source
-# order, the rows of each in the -s order, the same under both engines --
-# and then evaluation stops.  A constant the static checks found in a
+# A row outside its domain, or a key with too many rows or none, is a fact
+# about the data, so, as for constraints, every violation due at a point is
+# reported -- declarations in source order, then the domains and the
+# clauses of each in source order, and the rows of each in the -s order,
+# the same under both engines -- and then evaluation stops.  A constant the static checks found in a
 # domain-typed column is a mistake in the program instead: it is looked up
 # once its domain is complete, and one that is not a value of it is an
 # error, or a warning where the literal is only always true or the group
 # only always empty.
 
 # Files each constant under its domain's completion point and each
-# declaration with a domain-typed column under its check point, in source
-# order, as decl_due_const[s, 1..decl_due_const_n[s]] and
+# declaration with a domain-typed column or a clause under its check point,
+# in source order, as decl_due_const[s, 1..decl_due_const_n[s]] and
 # decl_due[s, 1..decl_due_n[s]], so that a point walks only what is due
 # there.  Every count from -1 to max_stratum is set, so reading one never
 # creates an entry.
@@ -2145,7 +2249,7 @@ function decl_plan(   s, i, d) {
 		decl_due_const[s, ++decl_due_const_n[s]] = i
 	}
 	for (d = 1; d <= decl_n; d++)
-		if (decl_has_domain(d)) {
+		if (decl_has_domain(d) || decl_mul_n[d] > 0) {
 			s = decl_check_point(d)
 			decl_due[s, ++decl_due_n[s]] = d
 		}
@@ -2158,17 +2262,79 @@ function decl_has_domain(d,   k) {
 	return 0
 }
 
-# Runs the checks due at point s and returns how many rows violate their
-# domains.
-function decl_point(s,   j, violations) {
+# Runs the checks due at point s and returns how many of them found
+# violations.  The first pass over the declarations only counts, reading
+# rows in storage order, and charges every table a check builds; the
+# relations are complete, so that is the same under either evaluator.  It
+# files each check that finds a violation, as decl_fail_*[1..decl_fail_n]:
+# declarations in source order, domains before clauses.  Whether a check
+# finds one does not depend on the order it reads the rows in, so only the
+# filed checks run again, reading their rows sorted into the -s order, to
+# report them.  The sort is most of a check's cost, and the run stops right
+# after a report, so the second pass charges nothing.
+function decl_point(s,   j, saved) {
 	if (s < 0)
 		charge_at(0, -1)
-	for (j = 1; j <= decl_due_const_n[s]; j++)
+	for (j = 1; j <= decl_due_const_n[s]; j++) {
+		charge_decl = decl_const_dom[decl_due_const[s, j]]
 		decl_constant_check(decl_due_const[s, j])
-	violations = 0
-	for (j = 1; j <= decl_due_n[s]; j++)
-		violations += decl_members(decl_due[s, j])
-	return violations
+	}
+	decl_fail_n = 0
+	for (j = 1; j <= decl_due_n[s]; j++) {
+		charge_decl = decl_due[s, j]
+		decl_check(decl_due[s, j])
+	}
+	charge_decl = 0
+	if (decl_fail_n == 0)
+		return 0
+	saved = charge_off
+	charge_off = 1
+	for (j = 1; j <= decl_fail_n; j++)
+		decl_check_report(decl_fail_d[j], decl_fail_j[j],
+		    decl_fail_part[j])
+	charge_off = saved
+	return decl_fail_n
+}
+
+# Counts the checks of declaration d, filing each that finds a violation:
+# its domains as part "domain", and each clause j as part "lone", bounding
+# the rows of each key, the values of the clause's columns, to one, and as
+# part "some", requiring a row for each value of its column's domain, or
+# without per a row.  A one clause is both parts, filed apart so that
+# reporting runs only the side that failed.
+function decl_check(d,   j) {
+	if (decl_members(d, 0) > 0)
+		decl_fail(d, 0, "domain")
+	for (j = 1; j <= decl_mul_n[d]; j++) {
+		if (decl_mul_word[d, j] != "some" && decl_lone(d, j, 0) > 0)
+			decl_fail(d, j, "lone")
+		if (decl_mul_word[d, j] != "lone" && decl_some(d, j, 0) > 0)
+			decl_fail(d, j, "some")
+	}
+}
+
+# A limit crossed while checking declaration d, for limit_die().
+function decl_limit_die(d, what, flag) {
+	die(decl_where[d], "error: " what " while checking declarations; " \
+		"the checks need a larger " flag)
+}
+
+function decl_fail(d, j, part) {
+	decl_fail_n++
+	decl_fail_d[decl_fail_n] = d
+	decl_fail_j[decl_fail_n] = j
+	decl_fail_part[decl_fail_n] = part
+}
+
+# Reports the violations of part of clause j (0 for the domains) of
+# declaration d, a check the counting pass filed.
+function decl_check_report(d, j, part) {
+	if (part == "domain")
+		decl_members(d, 1)
+	else if (part == "lone")
+		decl_lone(d, j, 1)
+	else
+		decl_some(d, j, 1)
 }
 
 # The point at which declaration d's relation is complete.
@@ -2194,40 +2360,175 @@ function decl_check_point(d,   point, k, e) {
 	return point
 }
 
-# Reports each row of declaration d whose domain-typed columns hold a value
-# outside the domain, once per such column, and returns how many rows did.
-# The rows are sorted only when some violate; what they hold is charged
-# already, and the run stops right after.
-function decl_members(d,   p, n, j, t, k, bad, i) {
+# Counts the rows of declaration d whose domain-typed columns hold a value
+# outside the domain, and with report set, reports each such value, quoting
+# its row.  Reporting sorts only those rows, into the -s order.
+function decl_members(d, report,   p, n, i, t, k, bad) {
+	if (!decl_has_domain(d))
+		return 0
 	p = decl_pred[d]
 	if (p == 0)
 		return 0
 	n = 0
-	for (j = 1; j <= pred_tuple_count[p]; j++) {
-		t = pred_tuple[p, j]
+	for (i = 1; i <= pred_tuple_count[p]; i++) {
+		t = pred_tuple[p, i]
 		if (decl_row_fits(d, t))
 			continue
-		bad[++n] = t
+		n++
+		if (!report)
+			continue
+		bad[n] = t
 		for (k = 1; k <= decl_arity[d]; k++) {
 			sort_rank[n, k] = value_rank(tuple_arg[t, k])
 			sort_key[n, k] = value_key(tuple_arg[t, k])
 		}
 	}
-	if (n == 0)
-		return 0
+	if (!report || n == 0)
+		return n
 	rows_sort(sort_order, sort_rank, sort_key, n, decl_arity[d])
 	for (i = 1; i <= n; i++) {
 		t = bad[sort_order[i]]
 		for (k = 1; k <= decl_arity[d]; k++)
 			if (!decl_member(d, k, tuple_arg[t, k]))
-				stderr_line(decl_where[d] ": error: " \
-					decl_tuple_text(d, t) ": " \
+				decl_report(d, decl_tuple_text(d, t) ": " \
 					decl_value_text(tuple_arg[t, k]) \
 					" is not a value of " decl_col_dom[d, k] \
 					" (column " decl_col_name[d, k] ")")
 	}
 	sort_clear()
 	return n
+}
+
+# The number of rows of relation p (0 for none), sorted into the -s order
+# first when sorted is set, for decl_row().
+function decl_rows(p, sorted,   n, i, t, k) {
+	if (p == 0)
+		return 0
+	n = pred_tuple_count[p]
+	if (!sorted)
+		return n
+	for (i = 1; i <= n; i++) {
+		t = pred_tuple[p, i]
+		for (k = 1; k <= pred_arity[p]; k++) {
+			sort_rank[i, k] = value_rank(tuple_arg[t, k])
+			sort_key[i, k] = value_key(tuple_arg[t, k])
+		}
+	}
+	rows_sort(sort_order, sort_rank, sort_key, n, pred_arity[p])
+	return n
+}
+
+# The tuple of the ith row of relation p, in storage order or in the order
+# decl_rows() sorted.
+function decl_row(p, i, sorted) {
+	return pred_tuple[p, sorted ? sort_order[i] : i]
+}
+
+function decl_report(d, msg) {
+	stderr_line(decl_where[d] ": error: " msg)
+}
+
+# Counts the keys of clause j of declaration d held by more than one row.
+# Reporting names each such key, in the order of its first row, and quotes
+# its rows; it runs only for a clause the counting pass found violated,
+# since it sorts the relation.  The counting pass keeps one cell per
+# distinct key.
+function decl_lone(d, j, report,   p, n, i, t, k, row, key, count, keys, m,
+    head, rows, found) {
+	p = decl_pred[d]
+	n = decl_rows(p, report)
+	m = 0
+	found = 0
+	for (i = 1; i <= n; i++) {
+		t = decl_row(p, i, report)
+		for (k = 1; k <= decl_arity[d]; k++)
+			row[k] = tuple_arg[t, k]
+		key = projection_key(p, decl_mul_mask[d, j], row)
+		if (!(key in count)) {
+			keys[++m] = key
+			grow(count, key, 0)
+		}
+		if (++count[key] == 2)
+			found++
+	}
+	if (!report || found == 0) {
+		sort_clear()
+		return found
+	}
+	for (i = 1; i <= n; i++) {
+		t = decl_row(p, i, report)
+		for (k = 1; k <= decl_arity[d]; k++)
+			row[k] = tuple_arg[t, k]
+		key = projection_key(p, decl_mul_mask[d, j], row)
+		if (count[key] < 2)
+			continue
+		if (key in rows)
+			rows[key] = rows[key] ", "
+		else
+			head[key] = decl_key_text(d, j, row)
+		rows[key] = rows[key] decl_row_text(d, decl_arity[d], row)
+	}
+	for (i = 1; i <= m; i++)
+		if (keys[i] in rows)
+			decl_report(d, decl_name[d] ": " count[keys[i]] " rows" \
+				head[keys[i]] " (" decl_mul_text[d, j] "): " \
+				rows[keys[i]])
+	sort_clear()
+	return found
+}
+
+# " for emp=ann, year=2024": the key of clause j of declaration d in row, or
+# "" for a clause without columns.
+function decl_key_text(d, j, row,   text, sep, k) {
+	text = ""
+	sep = " for "
+	for (k = 1; k <= decl_arity[d]; k++) {
+		if (substr(decl_mul_mask[d, j], k, 1) != "1")
+			continue
+		text = text sep decl_col_name[d, k] "=" decl_value_text(row[k])
+		sep = ", "
+	}
+	return text
+}
+
+# Counts the values of the domain of clause j's column that no row of
+# declaration d holds there, or without per, whether d has no row.
+# Reporting names each missing value once, in order: sorted, a value
+# repeated over several rows of the domain comes in one run.  The lookups
+# go through d's projection onto the column, built and charged once.
+function decl_some(d, j, report,   p, k, e, n, i, v, previous, argv,
+    missing) {
+	p = decl_pred[d]
+	if (index(decl_mul_mask[d, j], "1") == 0) {
+		if (p != 0 && pred_tuple_count[p] > 0)
+			return 0
+		if (report)
+			decl_report(d, decl_name[d] ": no row (" \
+				decl_mul_text[d, j] ")")
+		return 1
+	}
+	k = decl_mul_col[d, j]
+	e = decl_pred[decl_by_name[decl_col_dom[d, k]]]
+	n = decl_rows(e, report)
+	missing = 0
+	previous = ""
+	for (i = 1; i <= n; i++) {
+		v = tuple_arg[decl_row(e, i, report), 1]
+		if (v == previous)
+			continue
+		previous = v
+		argv[k] = v
+		if (p != 0 &&
+		    projection_has(p, decl_mul_mask[d, j], argv))
+			continue
+		missing++
+		if (report)
+			decl_report(d, decl_name[d] ": no row for " \
+				decl_col_name[d, k] "=" decl_value_text(v) \
+				" (" decl_mul_text[d, j] ")")
+	}
+	sort_clear()
+	return missing
 }
 
 # Whether every domain-typed column of tuple t of declaration d holds a

@@ -1,0 +1,2 @@
+#decl course(code: symbol).
+#decl taught(course: course, teacher: course) one per (course, teacher).

@@ -410,11 +410,38 @@ a relation without a declaration takes any value in any column, as before.
 declaration. The type words are words only there: `symbol` stays usable as
 a predicate or a symbol.
 
+After its columns, a declaration may list *multiplicity clauses*, separated
+by commas, that bound how many rows the relation has. The words are
+Alloy's: `lone per C` allows at most one row for each value of the columns
+`C`, a key; `some per c` requires a row for each value of the domain of
+column `c`; and `one per c` is both. `C` is one column name or several in
+parentheses, `per (room, hour)`; without `per`, a clause bounds the whole
+relation, so `#decl term(name: symbol) one.` asks for exactly one row.
+
+```prolog
+#decl employee(name: symbol).
+#decl manager(emp: employee, boss: employee) one per emp.
+#decl slot(course: symbol, room: symbol, hour: 9..17) lone per (room, hour).
+```
+
+Here every employee has exactly one manager, and a room holds at most one
+course in a given hour. `per`, `lone`, `one` and `some` are words only
+there.
+
 Each declaration is checked as it is read: a relation is declared at most
 once, whatever the arity (`relation status is declared twice`); its column
 names are distinct (`column name repeats: task`); an interval is not empty (`empty interval 100..0`) and its bounds
 are within ±(2⁵³ − 1), so that comparing a value with them is exact
-(`interval bound outside the exact integer range`).
+(`interval bound outside the exact integer range`). A clause names columns
+of its declaration (`manager has no column staff`), each once; a key of
+every column is refused, since a relation never holds a row twice (`lone
+per (to, from) names every column of edge, so it always holds`), and so is
+`lone` on a relation without columns, which holds at most one row anyway
+(`lone: flag has no columns, so it always holds`); `some` and
+`one` take one column, typed by a domain, whose values they require (`some
+per course: column course is not typed by a declared relation, so it has no
+values to require`); and no two clauses of a declaration name the same
+columns (`lone per emp and one per emp name the same columns`).
 Once the whole program is read, a type other than `integer`, `symbol`,
 `string` or an interval must name a declared relation, which may be
 declared further on (`unknown type int: a column holds integer,
@@ -465,7 +492,8 @@ types one, since an aggregate succeeds on an empty group too. An interval
 is not checked here: a constant outside it simply never matches.
 
 **At its check point**, each row of a relation with domain-typed columns is
-looked up in its domains. That needs the relation and its domains complete,
+looked up in its domains, and each multiplicity clause counts the rows of
+each key. That needs the relation and its domains complete,
 so these checks are interleaved with the strata: a declaration's check
 point is the latest of the points at which its relation and its domains are
 complete, which for a relation without rules is before stratum 0, and
@@ -477,16 +505,28 @@ is reported at the declaration, once per column, quoting the row:
 school.dl:3:1: error: enrolled(bob, phy101): phy101 is not a value of course (column course)
 ```
 
+A clause names the key it finds violated, and for too many rows, quotes
+them all:
+
+```text
+staff.dl:2:1: error: manager: 2 rows for emp=ann (one per emp): manager(ann, bob), manager(ann, cat)
+staff.dl:2:1: error: manager: no row for emp=dan (one per emp)
+staff.dl:3:1: error: term: no row (one)
+```
+
 Like violated constraints, every violation due at a check point is
-reported, declarations in source order and the rows of each in the `-s`
-order, so the report is the same under either evaluator; the run then
+reported: declarations in source order, for each its domains and then its
+clauses, and the rows of each in the `-s` order, a key where its first row
+comes, so the report is the same under either
+evaluator; the run then
 stops with status 1, runs no later stratum, constraint or query, and prints
 no query row (the relation dump still shows what was computed). A domain
 only bounds what the column may hold, so a later column may name its own
 relation, and each link of a chain of domains is checked by its own
 declaration. An evaluation failure in a stratum stops the run there, before
 that stratum's check point. `-c` evaluates nothing, so it runs only the
-checks due before stratum 0: facts over domains that hold only facts.
+checks due before stratum 0: those of relations of facts over domains that
+hold only facts.
 
 A constant written in a domain-typed column, or compared by `=` or `!=`
 with a variable such a column types, is looked up in the domain at the
@@ -907,8 +947,23 @@ lookup of the row for a domain of one column, else one in the domain's
 projection onto its first column, built at the first lookup and kept for
 the rest of the run at one cell per distinct value. So the checks cost
 about one scan of each relation with a domain-typed column and at most one
-projection per domain. The rows are sorted only when some violate,
-to report them in the `-s` order.
+projection per domain. A `lone` clause scans its relation once and keeps
+one cell per distinct key; a `some` clause scans its column's domain once
+and looks each value up in the relation's projection onto the column,
+built and kept like a domain's. The checks due at a check point first only
+count, reading the rows in storage order, and charge these tables to `-L`
+as they go; only a check that finds a violation then reads its rows again,
+sorted, to report them in the `-s` order, and of a `one` clause only the
+side that failed. That second pass sorts, once per violated check, the
+relation for `lone`, the domain for `some`, and for a domain check only the
+rows outside it, and is charged nothing, since the run stops right after
+it. So a cell or byte limit crossed at a check point
+stops the run before anything due there is reported, located at the
+declaration being checked:
+
+```text
+staff.dl:2:1: error: more than 2097152 cells while checking declarations; the checks need a larger -L
+```
 
 The join recurses once per body literal, so a statement (a rule body, a
 query or a constraint) holds at most 256 literals, those inside an
@@ -1080,7 +1135,7 @@ with the file and line number each came from. All the real work happens in
 5. **Evaluate** one stratum at a time, lowest first. Lower strata are
    complete and never change while a higher one runs, which is what makes
    `not` and aggregates well defined. The first binding whose expression fails stops the
-   run. The domain checks are interleaved with the strata: those due before
+   run. The declaration checks are interleaved with the strata: those due before
    stratum 0 run first, and after each stratum's fixpoint those of the
    declarations whose relation and domains it completed. Violations at a
    check point are all reported and stop evaluation there.
@@ -1110,8 +1165,8 @@ leaving the spelling to the host awk.
 
 **Declarations steer nothing.** The one function that stores a tuple checks
 a new row of a declared relation against its column types first, the
-static checks read declared columns, and the domain checks run at check
-points between the strata; nothing that plans or evaluates reads a
+static checks read declared columns, and the domain and multiplicity checks
+run at check points between the strata; nothing that plans or evaluates reads a
 declaration, and `make lint` checks that only the store and functions
 named `decl_*` or `static_*` do, and that a `decl_*` function is called
 elsewhere only to parse a declaration, attach it, run a check point and
@@ -1119,8 +1174,9 @@ report `-v` statistics. Each of these can only refuse or report, so
 deleting a declaration can only remove an error or a warning. A row's base
 type is checked once, when it is first stored, so the check costs the same
 under either evaluator and is not charged against `-L` or `-S` beyond the
-row itself. A domain check reads complete relations only, so it sees the
-same rows under either evaluator; it looks values up in the domain's
+row itself. A check at a check point reads complete relations only, so it
+sees the same rows under either evaluator, and what it charges does not
+depend on the evaluator either. A domain check looks values up in the domain's
 projection onto its first column, which is built and charged like a
 negation's, once, and then shared with any negation that needs it.
 

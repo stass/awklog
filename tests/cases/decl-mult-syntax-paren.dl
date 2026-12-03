@@ -1,0 +1,1 @@
+#decl slot(course: symbol, room: symbol, hour: integer) lone per (room hour).

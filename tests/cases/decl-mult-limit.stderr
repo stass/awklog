@@ -1,0 +1,1 @@
+decl-mult-limit.dl:3:1: error: more than 10 cells while checking declarations; the checks need a larger -L

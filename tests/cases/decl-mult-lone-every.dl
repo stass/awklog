@@ -1,0 +1,2 @@
+% A key of every column always holds, since a relation is a set.
+#decl edge(from: symbol, to: symbol) lone per (to, from).

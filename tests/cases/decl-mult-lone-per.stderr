@@ -1,0 +1,2 @@
+decl-mult-lone-per.dl:3:1: error: manager: 2 rows for emp=ann (lone per emp): manager(ann, bob), manager(ann, cat)
+decl-mult-lone-per.dl:3:1: error: manager: 3 rows for emp=dan (lone per emp): manager(dan, bob), manager(dan, cat), manager(dan, eve)

@@ -1,0 +1,4 @@
+% some per a column over an empty domain requires nothing.
+#decl course(code: symbol).
+#decl taught(course: course, teacher: symbol) some per course.
+taught(C, T)?
