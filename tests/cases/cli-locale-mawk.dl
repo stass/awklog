@@ -1,0 +1,11 @@
+% mawk compares and counts bytes whatever the locale, so the probe must let
+% it run directly under en_US.UTF-8, and it must order the values by their
+% bytes: "Z" before "a" before the e-acute.  The other locale cases accept a
+% refusal from any awk; this one, run under mawk alone, fails if the probe
+% refuses an awk that has nothing wrong with it.
+name("a").
+name("Z").
+name("é").
+below_a(X) :- name(X), X < "a".
+below_a(X)?
+name(X)?

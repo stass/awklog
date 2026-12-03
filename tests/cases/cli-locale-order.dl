@@ -1,0 +1,14 @@
+% Run directly under en_US.UTF-8, an awk that collates text by the locale
+% (BWK awk, gawk --posix) or counts characters (gawk) is refused before it
+% reads the program.  An awk that stays bytewise there (mawk) runs it, and
+% must then order the values by their bytes: "Z" before "a" before the
+% e-acute, so that "Z" is the one value below "a".  Collation would put "a"
+% first and "Z" last, and match neither outcome.  Where en_US.UTF-8 is not
+% installed, awk falls back to the C locale and every awk gives the second
+% outcome.
+name("a").
+name("Z").
+name("é").
+below_a(X) :- name(X), X < "a".
+below_a(X)?
+name(X)?

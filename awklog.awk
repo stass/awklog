@@ -12,7 +12,7 @@
 # Settings arrive in the environment as AWKLOG_* (set by the awklog wrapper);
 # an explicit -v awklog_* assignment wins, so direct
 #
-#	awk -v awklog_query='edge(X, Y)?' -f awklog.awk graph.dl
+#	LC_ALL=C awk -v awklog_query='edge(X, Y)?' -f awklog.awk graph.dl
 #
 # stays ergonomic.
 
@@ -69,6 +69,10 @@ function init() {
 	WORDCH = UPPER LOWER DIGITS "_"
 
 	STDERR = opt_str(awklog_stderr, "AWKLOG_STDERR", "/dev/stderr")
+
+	if (!locale_like_c())
+		usage_error("the locale changes how awk counts, orders or " \
+			"prints; run with LC_ALL=C")
 
 	opt_query = opt_str(awklog_query, "AWKLOG_QUERY", "")
 	opt_format = opt_str(awklog_format, "AWKLOG_FORMAT", "text")
@@ -137,6 +141,21 @@ function init() {
 	SOURCE_ROW = -3
 	exit_code = 0
 	dying = 0
+}
+
+# Columns, lengths and the order of text are all counted and compared in
+# bytes, and a number is spelled with a decimal point.  The wrapper runs awk
+# with LC_ALL=C; a direct run inherits the caller's locale, under which gawk
+# counts "\303\251" (e-acute in UTF-8) as one character, BWK awk and gawk
+# --posix collate "a" before "Z" and the e-acute before "z", and every awk
+# but gawk spells a large integer in number_text() with a decimal comma when
+# LC_NUMERIC asks for one.  So the awk in hand is probed instead of the
+# locale's name: mawk keeps to bytes under any LC_CTYPE or LC_COLLATE, and so
+# does many an awk under C.UTF-8.  Case mapping goes unprobed, since
+# toupper() only ever sees ASCII option names here.
+function locale_like_c() {
+	return length("\303\251") == 2 && "Z" < "a" && "\303\251" > "z" &&
+	    sprintf("%.17g", 1.5) == "1.5"
 }
 
 # An unset awk variable is "", so a -v assignment takes precedence over the
@@ -2084,10 +2103,10 @@ function value_key(v) {
 # Text compares bytewise only in the C locale: BWK awk and gawk --posix
 # compare strings by the locale's collation otherwise, which would change
 # which orderings hold, and so the derived relations and the constraints'
-# verdicts, not only the order -s prints.  The wrapper sets LC_ALL=C; a
-# direct run needs it set by hand.  Appending "" makes a text comparison a
-# string comparison by rule, whatever awk thinks of a value that looks like
-# a number.
+# verdicts, not only the order -s prints.  The wrapper sets LC_ALL=C, and
+# init() refuses a direct run whose awk does not compare bytewise.
+# Appending "" makes a text comparison a string comparison by rule, whatever
+# awk thinks of a value that looks like a number.
 function key_cmp(rank_a, x, rank_b, y) {
 	if (rank_a != rank_b)
 		return rank_a < rank_b ? -1 : 1

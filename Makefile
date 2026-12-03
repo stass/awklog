@@ -48,12 +48,13 @@ uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/awklog $(DESTDIR)$(LIBEXECDIR)/awklog.awk
 
 # Portability gate: shell syntax, awk parse, and a grep for constructs outside
-# POSIX awk (comment lines are blanked first).
+# POSIX awk (comment lines are blanked first).  awklog.awk refuses to start
+# where awk does not compare bytewise, so its parse check runs under LC_ALL=C.
 lint:
 	@sh -n awklog && echo "awklog: sh syntax ok"
 	@for f in tests/run.sh tests/fuzz.sh tests/awks.sh; do \
 		sh -n $$f && echo "$$f: sh syntax ok" || exit 1; done
-	@awk -f awklog.awk /dev/null && echo "awklog.awk: parses"
+	@LC_ALL=C awk -f awklog.awk /dev/null && echo "awklog.awk: parses"
 	@awk -f tests/gen.awk > /dev/null && echo "tests/gen.awk: parses"
 	@for f in awklog.awk tests/gen.awk; do \
 		awk '{ if ($$0 ~ /^[ \t]*#/) print ""; else print }' $$f | \

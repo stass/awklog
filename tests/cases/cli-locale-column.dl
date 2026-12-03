@@ -1,0 +1,8 @@
+% Run directly under C.UTF-8, an awk that counts characters rather than bytes
+% (gawk) is refused before it reads the program.  An awk that stays bytewise
+% there (mawk; BWK awk built without UTF-8 support) runs it, and must then
+% report the error below at byte column 9, after the two bytes of the
+% e-acute: an awk counting characters would say column 8 and match neither
+% outcome.  Where C.UTF-8 is not installed, awk falls back to the C locale
+% and every awk gives the second outcome.
+p("é") x.

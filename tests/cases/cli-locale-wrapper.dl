@@ -1,0 +1,10 @@
+% The wrapper runs awk with LC_ALL=C whatever the caller's locale, so under
+% en_US.UTF-8 every awk runs this program and orders its values by their
+% bytes: "Z" before "a" before the e-acute, where collation would put "a"
+% first and "Z" last.
+name("a").
+name("Z").
+name("é").
+below_a(X) :- name(X), X < "a".
+below_a(X)?
+name(X)?

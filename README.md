@@ -317,7 +317,8 @@ every awk. Each query is sorted on its own, so the blank-line-separated
 blocks stay intact, and the output format does not affect the order: a csv
 value holding a newline sorts with its row. Byte order needs the C locale,
 since BWK awk and gawk `--posix` otherwise compare strings by the locale's
-collation; the wrapper always runs awk with `LC_ALL=C`.
+collation; the wrapper always runs awk with `LC_ALL=C`, and `awklog.awk` run
+directly refuses an awk that would collate.
 
 ## Diagnostics and exit status
 
@@ -377,15 +378,15 @@ already.
 |---|---|
 | 0 | success, including a run that printed warnings without `-W` |
 | 1 | an error in the program or a query: syntax, safety or stratification; a violated constraint; with `-W`, also any warning |
-| 2 | a usage error: an unknown option, format or mode, an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
+| 2 | a usage error: an unknown option, format or mode, a locale that changes how awk counts, orders or prints, or an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
 
 ## Running awklog.awk directly
 
 The wrapper is only a convenience. The engine runs on its own under any awk:
 
 ```sh
-awk -f awklog.awk graph.dl
-awk -v awklog_query='path(a, X)?' -v awklog_format=csv -f awklog.awk graph.dl
+LC_ALL=C awk -f awklog.awk graph.dl
+LC_ALL=C awk -v awklog_query='path(a, X)?' -v awklog_format=csv -f awklog.awk graph.dl
 ```
 
 Every option has an `awklog_*` variable: `awklog_query` (several queries
@@ -403,12 +404,21 @@ with `-v` yourself. The on/off switches (`awklog_check`, `awklog_quiet`,
 value is a usage error rather than a quiet "off".
 
 Two things the wrapper does are not done without it. It runs awk with
-`LC_ALL=C`, because BWK awk and gawk `--posix` compare strings by the
-locale's collation. Set `LC_ALL=C` yourself: without it, an ordering on text
-can hold or fail differently (`"Z" < "a"` is false under `en_US.UTF-8`), which
-changes the derived relations and the constraints' verdicts, not only the
-order `-s` prints. And a file operand awk cannot read is reported by awk itself, in
-its own words.
+`LC_ALL=C`, because awklog counts columns and lengths and compares text in
+bytes and spells numbers with a decimal point, and under another locale awk
+may not: gawk counts characters under UTF-8, so a diagnostic would point at
+the wrong column; BWK awk and gawk `--posix` compare strings by the locale's
+collation, so an ordering on text could hold or fail differently (`"Z" < "a"`
+is false under `en_US.UTF-8`) and change the derived relations and the
+constraints' verdicts, not only the order `-s` prints; and every awk but
+gawk would print an integer of 2^53 or more with the decimal comma of an
+`LC_NUMERIC` such as `de_DE.UTF-8`. A direct run checks the awk in hand
+before it reads anything, and if that awk does any of this it stops with
+`awklog: the locale changes how awk counts, orders or prints; run with
+LC_ALL=C` and status 2. An awk that behaves as in the C locale anyway, as
+mawk does under any UTF-8 locale, runs as usual. That is why the commands
+above set `LC_ALL=C`. And a file operand awk cannot read is reported by awk
+itself, in its own words.
 
 Diagnostics go to `/dev/stderr`. On a system without it, set `AWKLOG_STDERR`
 (or `-v awklog_stderr=`) to another file.
@@ -581,7 +591,11 @@ Each case in `tests/cases/` is a program with its expected output, which the
 semi-naive engine must also produce with `-I`. Every case also runs through
 both evaluators, and through the semi-naive one with `-I`, with the whole
 model dumped, and the three dumps must match. Some cases are symlinks into
-`examples/`, so that the commands each example lists are tested too.
+`examples/`, so that the commands each example lists are tested too. A case
+whose result rests on the awk itself, such as whether it compares bytes
+under a given locale, may list a second outcome that is also correct or name
+the awks it runs under, and a case that needs a locale which is not
+installed is skipped and counted as such.
 `tests/gen.awk` writes random safe, stratified programs — recursion, mutual
 recursion, negation, comparisons, all three value types — and
 `tests/fuzz.sh` runs each through both evaluators under every awk: the dumps
