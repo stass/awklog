@@ -1,0 +1,21 @@
+% Unsorted rows come out in the order the join finds them, and an index lists
+% a literal's rows in the order a scan reaches them, so that order is the same
+% with the indexes on or off.  This case pins the unsorted output of -D semi,
+% and the harness's own -D semi -I run must print the same bytes.  The
+% program mixes linear recursion, a fully bound lookup, a lookup on one
+% column and a constant.
+edge(a, b).
+edge(b, c).
+edge(c, a).
+edge(c, d).
+edge(d, e).
+edge(b, e).
+
+reach(X, Y) :- edge(X, Y).
+reach(X, Z) :- reach(X, Y), edge(Y, Z).
+both(X, Y) :- reach(X, Y), reach(Y, X).
+two(X, Z) :- edge(X, Y), edge(Y, Z).
+
+reach(c, Y)?
+both(X, Y)?
+two(X, Z)?

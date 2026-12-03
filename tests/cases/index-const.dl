@@ -1,0 +1,20 @@
+% A constant argument is bound from the start, so it is part of the lookup
+% key like a bound variable.  Keys hold the same encoded values as a row's
+% identity: 007 and 7 are one number, while "7" is a string and seven a
+% symbol, so each finds only its own rows.
+score(ann, 7, math).
+score(bob, 007, art).
+score(cid, "7", math).
+score(dan, seven, math).
+score(eve, 8, math).
+
+sevens(S, C) :- score(S, 7, C).
+math_sevens(S) :- score(S, 7, math).
+quoted(S, C) :- score(S, "7", C).
+named(S) :- score(S, seven, _).
+
+sevens(S, C)?
+math_sevens(S)?
+quoted(S, C)?
+named(S)?
+score(S, 07, art)?

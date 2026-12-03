@@ -3,8 +3,13 @@
 % -D naive, and both pin the counters -v prints, so a
 % change in either engine's work fails a case instead of passing quietly.
 %
-% Each engine derives the same 28 path rows.  Semi-naive reads 287 tuples
-% against naive's 398, which is the saving semi-naive evaluation exists for.
+% Each engine derives the same 28 path rows.  Semi-naive reads 69 tuples
+% against naive's 90, which is the saving semi-naive evaluation exists for.
+% The -scan twins of both cases pin the same runs under -I, where every
+% literal scans its whole relation instead of looking its bound arguments up
+% in an index: 287 against 398, with the same iterations and rule runs.  The
+% harness's own -I run of each case drops the scan and index counters before
+% comparing stderr, so only the twins pin what -I costs.
 % Iterations move the other way -- 7 against 3 -- and that is not a
 % regression: a naive pass is not one step of the closure, because join()
 % re-reads the inner literal's relation size for every outer row and so picks

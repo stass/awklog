@@ -15,6 +15,9 @@
 #	  reads and reads every predicate it derives, so any diagnostic, a
 #	  warning included, is a bug;
 #	- the two engines' output is byte-identical;
+#	- -D semi prints byte-identical unsorted query rows with its join
+#	  indexes as without them (-I), since an index changes only the work
+#	  a run does and not the order it finds rows in;
 #	- every awk's output is byte-identical to the first awk's, which makes
 #	  this a portability sweep over programs nobody wrote by hand;
 #	- the dump is not empty, so that a broken hook cannot pass as agreement.
@@ -38,7 +41,7 @@ AWKLOG=${AWKLOG:-$root/awklog}
 AWKLOG_AWK=${AWKLOG_AWK:-$root/awklog.awk}
 export AWKLOG_AWK
 unset AWKLOG_CHECK AWKLOG_FORMAT AWKLOG_MODE AWKLOG_QUERY AWKLOG_QUIET \
-	AWKLOG_SORT AWKLOG_STDERR AWKLOG_VERBOSE AWKLOG_WERROR
+	AWKLOG_SCAN AWKLOG_SORT AWKLOG_STDERR AWKLOG_VERBOSE AWKLOG_WERROR
 
 me=fuzz.sh	# named in awks.sh's diagnostics
 . "$here/awks.sh"
@@ -102,6 +105,18 @@ while [ "$seed" -le "$last" ]; do
 		done
 		if ! diff -u "$tmp/dump.naive" "$tmp/dump.semi" > "$tmp/diff"; then
 			fail "$awkcmd" "naive and semi disagree" "$tmp/diff"
+			continue
+		fi
+		for lookup in index scan; do
+			engine="-D semi"
+			[ "$lookup" = scan ] && engine="$engine -I"
+			# shellcheck disable=SC2086
+			"$AWKLOG" $engine "$tmp/prog.dl" < /dev/null \
+				> "$tmp/run.$lookup" 2>&1
+			echo "--- exit status $?" >> "$tmp/run.$lookup"
+		done
+		if ! diff -u "$tmp/run.scan" "$tmp/run.index" > "$tmp/diff"; then
+			fail "$awkcmd" "-D semi differs under -I" "$tmp/diff"
 			continue
 		fi
 		if ! grep -q '	#	' "$tmp/dump.semi"; then

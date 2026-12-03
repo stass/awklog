@@ -31,10 +31,10 @@ was tested.
 ## Commands
 
 ```sh
-make test                 # tests/run.sh: every case x {semi, naive} x every awk found,
-                          # then tests/fuzz.sh on 25 generated programs
+make test                 # tests/run.sh: every case x {semi, naive, semi -I} x every awk
+                          # found, then tests/fuzz.sh on 25 generated programs
 make sweep                # the same, but exit 2 unless all four awks are found
-make fuzz                 # tests/fuzz.sh: 500 generated programs, naive vs semi vs awks
+make fuzz                 # tests/fuzz.sh: 500 generated programs, naive vs semi vs semi -I vs awks
 sh tests/run.sh NAME      # one case; VERBOSE=1 to list passes
 make lint                 # sh -n, awk parse check, forbidden-construct grep
 make count                # line count (informational)

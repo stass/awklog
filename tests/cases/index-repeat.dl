@@ -1,0 +1,22 @@
+% A variable repeated within one literal.  Once it is bound, each position
+% it holds is part of the lookup key: in loop, start(X) binds X and
+% link(X, X, L) is looked up on its first two columns.  While it is unbound
+% its positions stay out of the key and the match makes them agree: in back,
+% link(X, Y, Y) is looked up on its first column alone, and in self,
+% link(X, X, L) has nothing bound and scans.
+start(a).
+start(c).
+
+link(a, a, x).
+link(a, b, y).
+link(b, b, z).
+link(c, a, a).
+link(c, c, c).
+
+loop(X, L) :- start(X), link(X, X, L).
+back(X, Y) :- start(X), link(X, Y, Y).
+self(X, L) :- link(X, X, L).
+
+loop(X, L)?
+back(X, Y)?
+self(X, L)?

@@ -77,6 +77,7 @@ function init() {
 	opt_quiet = opt_flag(awklog_quiet, "quiet")
 	opt_sort = opt_flag(awklog_sort, "sort")
 	opt_werror = opt_flag(awklog_werror, "werror")
+	opt_scan = opt_flag(awklog_scan, "scan")
 	opt_verbose = opt_num(awklog_verbose, "AWKLOG_VERBOSE", 0)
 	# Undocumented, and deliberately absent from the wrapper: the test
 	# harness sets it to have every relation printed after evaluation, so
@@ -120,12 +121,20 @@ function init() {
 	stat_rule_runs = 0
 	stat_tuple_scans = 0
 	stat_projections = 0
+	stat_indexes = 0
 	stat_iterations = 0
 	max_stratum = 0
 	join_stop = 0
 	delta_active = 0
 	delta_lit = 0
 	delta_pending = 0
+	bucket_total = 0
+	# Where join() reads a positive literal's candidates from; see
+	# index_source().  A positive number is the id of an index bucket.
+	SOURCE_NONE = 0
+	SOURCE_WHOLE = -1
+	SOURCE_DELTA = -2
+	SOURCE_ROW = -3
 	exit_code = 0
 	dying = 0
 }
@@ -533,8 +542,9 @@ function tuple_key(p, n, argv,   key, k) {
 
 # Interns argv[1..n] as a row of predicate p and returns its tuple id.  Whether
 # the row was new is reported through the global tuple_added, since an awk
-# function returns one scalar.
-function tuple_add(p, n, argv,   key, t, k) {
+# function returns one scalar.  This is the only place a row is stored, so it
+# is also where a new row joins every index built on its relation.
+function tuple_add(p, n, argv,   key, t, k, j) {
 	key = tuple_key(p, n, argv)
 	if (key in tuple_exists) {
 		tuple_added = 0
@@ -548,6 +558,9 @@ function tuple_add(p, n, argv,   key, t, k) {
 		tuple_arg[t, k] = argv[k]
 	pred_tuple_count[p]++
 	pred_tuple[p, pred_tuple_count[p]] = t
+	if (p in index_n)
+		for (j = 1; j <= index_n[p]; j++)
+			index_add(p, index_mask[p, j], t)
 	tuple_added = 1
 	return t
 }
@@ -1504,7 +1517,7 @@ function plan_bound_count(r, i,   k, n) {
 # what its literal needs, recurses, then undoes exactly its own bindings.
 # Nothing is materialised between literals, so there are no binding tables to
 # allocate or copy.  Depth is the body length, so it stays small.
-function join(r, n, pos,   i, kind, p, c, k, t, use_delta) {
+function join(r, n, pos,   i, kind, p, c, k, t, source) {
 	if (pos > n) {
 		if (rule_is_query[r])
 			query_emit(r)
@@ -1526,22 +1539,27 @@ function join(r, n, pos,   i, kind, p, c, k, t, use_delta) {
 	}
 	p = rule_lit_pred[r, i]
 	# The designated position scans only what the previous round derived;
-	# every other position scans the whole relation, so each derivation
-	# this run makes uses at least one new tuple.
+	# every other position reads the whole relation, through an index when
+	# some of its arguments are bound, so each derivation this run makes
+	# uses at least one new tuple.
 	#
 	# A delta is fixed for the length of a round -- rows derived now go to
-	# the next one -- but a full relation is not, so its size is read once
-	# before the scan: a recursive rule inserts into the very relation it
-	# is scanning, and rows added while the scan runs are left to the next
-	# round, which is what bounds the loop.  Rows added earlier in the
-	# same round, by another rule or by an outer level of this one, are in
-	# and are scanned: a rule runs against the relations as they stand,
-	# not against a frozen snapshot, so the iteration count depends on the
-	# order the rules are written in, though the result does not.
-	use_delta = (i == delta_lit)
-	c = use_delta ? delta_n[p] : pred_tuple_count[p]
+	# the next one -- but a full relation is not, so the number of
+	# candidates is read once before the loop: a recursive rule inserts
+	# into the very relation it is reading, and rows added while the loop
+	# runs are left to the next round, which is what bounds the loop.  Rows
+	# added earlier in the same round, by another rule or by an outer level
+	# of this one, are in and are read: a rule runs against the relations
+	# as they stand, not against a frozen snapshot, so the iteration count
+	# depends on the order the rules are written in, though the result
+	# does not.
+	if (i == delta_lit)
+		source = SOURCE_DELTA
+	else
+		source = index_source(r, i, p)
+	c = source_count(source, p)
 	for (k = 1; k <= c; k++) {
-		t = use_delta ? delta_t[p, k] : pred_tuple[p, k]
+		t = source_tuple(source, p, k)
 		stat_tuple_scans++
 		if (match_tuple(r, i, t, pos))
 			join(r, n, pos + 1)
@@ -1637,6 +1655,124 @@ function projection_key(p, mask, argv,   key, sep, k) {
 		sep = SUBSEP
 	}
 	return key
+}
+
+# A join index lists, for one relation and one set of positions (a mask, as
+# for a projection), the rows holding each combination of values at those
+# positions: a bucket per combination, its rows in the order the relation
+# stores them.  A bucket is therefore exactly the rows a scan of the relation
+# would match on those positions, in the scan's order, and join() reads its
+# length once before the loop as it reads a relation's size, so a lookup
+# binds, derives and fails exactly as the scan would; only the rows it skips
+# differ.  Unlike a projection, an index serves relations still being
+# derived, so tuple_add() appends each new row to every index of its
+# relation.
+#
+# Memory: per relation and mask an index holds about one entry per row, plus
+# a key and a length per bucket.  The masks come from the program text, not
+# the data -- the arguments of a literal bound when the plan reaches it -- so
+# each relation has at most a handful of indexes, and they live for the run.
+
+# Where positive literal i of rule r, reading relation p in full, finds its
+# candidates under the current bindings: its one row when every argument is
+# bound, else the bucket of its bound values; SOURCE_NONE when no row holds
+# them, and SOURCE_WHOLE when nothing is bound or -I turned the indexes off.
+function index_source(r, i, p,   mask, argv, key) {
+	if (opt_scan)
+		return SOURCE_WHOLE
+	mask = bound_mask(r, i, argv)
+	if (index(mask, "1") == 0)
+		return SOURCE_WHOLE
+	if (index(mask, "0") == 0)
+		return row_source(p, argv)
+	if (!((p, mask) in index_built))
+		index_build(p, mask)
+	key = p SUBSEP mask SUBSEP projection_key(p, mask, argv)
+	if (key in index_bucket)
+		return index_bucket[key]
+	return SOURCE_NONE
+}
+
+# The mask of the arguments of literal i of rule r that are bound now,
+# constants included; argv takes each bound argument's value at its position.
+# A variable repeated within the literal and not yet bound is unbound at every
+# position, and match_tuple() makes its occurrences agree.
+function bound_mask(r, i, argv,   k, mask) {
+	mask = ""
+	for (k = 1; k <= rule_lit_arity[r, i]; k++) {
+		if (term_kind[r, i, k] == 1 && !(term_val[r, i, k] in bind_has)) {
+			mask = mask "0"
+			continue
+		}
+		mask = mask "1"
+		argv[k] = lit_value(r, i, k)
+	}
+	return mask
+}
+
+# A literal of p with every argument bound reads at most one row: the one in
+# the tuple store under that key, kept in found_row.  One variable serves every
+# depth, because join() reads a source's one row before it recurses, so no
+# deeper lookup can overwrite it first.
+function row_source(p, argv,   key) {
+	key = tuple_key(p, pred_arity[p], argv)
+	if (!(key in tuple_exists))
+		return SOURCE_NONE
+	found_row = tuple_exists[key]
+	return SOURCE_ROW
+}
+
+# Built from the rows stored so far, the first time a literal asks for it;
+# tuple_add() keeps it current from then on.
+function index_build(p, mask,   j) {
+	index_built[p, mask] = 1
+	index_n[p]++
+	index_mask[p, index_n[p]] = mask
+	stat_indexes++
+	for (j = 1; j <= pred_tuple_count[p]; j++)
+		index_add(p, mask, pred_tuple[p, j])
+}
+
+# Appends tuple t of p to the bucket of its values under mask, opening the
+# bucket if t is the first row with them.
+function index_add(p, mask, t,   k, row, key, b) {
+	for (k = 1; k <= pred_arity[p]; k++)
+		row[k] = tuple_arg[t, k]
+	key = p SUBSEP mask SUBSEP projection_key(p, mask, row)
+	if (key in index_bucket) {
+		b = index_bucket[key]
+	} else {
+		bucket_total++
+		b = bucket_total
+		index_bucket[key] = b
+		bucket_n[b] = 0
+	}
+	bucket_n[b]++
+	bucket_t[b, bucket_n[b]] = t
+}
+
+# How many candidates source holds for relation p now.
+function source_count(source, p) {
+	if (source == SOURCE_DELTA)
+		return delta_n[p]
+	if (source == SOURCE_WHOLE)
+		return pred_tuple_count[p]
+	if (source == SOURCE_ROW)
+		return 1
+	if (source == SOURCE_NONE)
+		return 0
+	return bucket_n[source]
+}
+
+# The k-th candidate of source for relation p, k at most its count.
+function source_tuple(source, p, k) {
+	if (source == SOURCE_DELTA)
+		return delta_t[p, k]
+	if (source == SOURCE_WHOLE)
+		return pred_tuple[p, k]
+	if (source == SOURCE_ROW)
+		return found_row
+	return bucket_t[source, k]
 }
 
 # = and != compare encoded values, so foo, "foo" and 42 are three distinct
@@ -2187,6 +2323,8 @@ function print_stats(   p) {
 			stat_tuple_scans " tuple scan(s)")
 	if (stat_projections > 0)
 		note(stat_projections " projection(s) built")
+	if (stat_indexes > 0)
+		note(stat_indexes " index(es) built")
 	# Relation sizes and strata are per predicate and grow with the program,
 	# so they are held back until -v -v.  Predicates come out in order of
 	# first appearance, which is stable for a given source.  The tuple count

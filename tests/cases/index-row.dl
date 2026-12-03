@@ -1,0 +1,18 @@
+% A literal whose arguments are all bound reads at most one row, the one the
+% tuple store holds under those values; no index is built for it.  In
+% mutual, follows(X, Y) binds both variables, so follows(Y, X) is a single
+% lookup, which finds the reverse row or nothing.  The queries are fully
+% bound from the start: one asks for a row that exists, one for a row that
+% does not.
+follows(ann, bob).
+follows(bob, ann).
+follows(bob, cid).
+follows(cid, dan).
+follows(dan, cid).
+follows(eve, eve).
+
+mutual(X, Y) :- follows(X, Y), follows(Y, X).
+
+mutual(X, Y)?
+mutual(eve, eve)?
+mutual(bob, cid)?

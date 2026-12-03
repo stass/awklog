@@ -1,0 +1,26 @@
+% A literal whose arguments are partly bound when the join reaches it reads
+% only the rows that hold those values, from an index on the bound positions.
+% enrolled(S, C) is planned first and binds C, so prerequisite(C, P) is looked
+% up on its first column and teaches(T, C, _) on its second, the others free.
+% poetry has no prerequisite and nobody teaches it: its lookups find no
+% bucket at all.
+enrolled(ann, algebra).
+enrolled(ann, physics).
+enrolled(bob, physics).
+enrolled(cid, poetry).
+
+prerequisite(algebra, arithmetic).
+prerequisite(physics, algebra).
+prerequisite(physics, calculus).
+prerequisite(chemistry, algebra).
+
+teaches(kim, algebra, r1).
+teaches(lee, physics, r2).
+teaches(kim, physics, r3).
+teaches(max, chemistry, r1).
+
+needs(S, P) :- enrolled(S, C), prerequisite(C, P).
+taught_by(S, T) :- enrolled(S, C), teaches(T, C, _).
+
+needs(S, P)?
+taught_by(S, T)?

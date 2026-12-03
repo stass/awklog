@@ -1,0 +1,19 @@
+% Nonlinear recursion: path(X, Y), path(Y, Z) looks path up by one bound
+% column while the same rule is adding rows to path.  tuple_add() appends each
+% new row to the index as it is derived, and a lookup reads the length of its
+% bucket once before its loop, so rows added during the loop are left to the
+% next round, exactly as a scan leaves the rows past the size it read.  A
+% cycle through 1..5 and a tail to 6 make every node of the cycle reach all
+% six.
+edge(1, 2).
+edge(2, 3).
+edge(3, 4).
+edge(4, 5).
+edge(5, 1).
+edge(5, 6).
+
+path(X, Y) :- edge(X, Y).
+path(X, Z) :- path(X, Y), path(Y, Z).
+
+path(X, Y)?
+path(6, Y)?

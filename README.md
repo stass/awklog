@@ -63,12 +63,13 @@ install under any prefix finds its own interpreter.
 ## Usage
 
 ```text
-usage: awklog [-Wcnsv] [-D mode] [-F format] [-q query] [file ...]
+usage: awklog [-IWcnsv] [-D mode] [-F format] [-q query] [file ...]
 
   -c          check the program only; do not evaluate or print results
   -D mode     evaluation engine: semi (default) or naive
   -F format   output format: text (default), csv or tsv
   -h          print this message and exit
+  -I          build no join indexes: every literal scans its whole relation
   -n          suppress query output
   -q query    run a query after loading the program; repeatable
   -s          sort each query's rows by value
@@ -105,7 +106,8 @@ second `-v` adds one line per predicate:
 $ awklog -v -v -n examples/graph.dl
 awklog: read 40 line(s) from 1 file(s)
 awklog: 5 predicate(s), 5 input fact(s), 6 rule(s), 4 query(s), 2 stratum(s)
-awklog: 42 derived fact(s) in 4 iteration(s), 10 rule run(s), 248 tuple scan(s)
+awklog: 42 derived fact(s) in 4 iteration(s), 10 rule run(s), 123 tuple scan(s)
+awklog: 3 index(es) built
 awklog: edge/2: 5 tuple(s), stratum 0
 awklog: node/1: 6 tuple(s), stratum 0
 awklog: path/2: 13 tuple(s), stratum 0, recursive
@@ -117,6 +119,11 @@ awklog: unreachable/2: 20 tuple(s), stratum 1
 changes. It computes exactly what the default semi-naive evaluator does, only
 more slowly; it exists as the reference the test suite checks the fast engine
 against.
+
+`-I` turns the join indexes off (see Design), so that every literal scans its
+whole relation. The output is byte for byte the same, query rows in the same
+order; only the work differs, which `-v` shows. Like `-D naive`, it is there
+as a reference for the tests and for timing.
 
 The `examples/` directory has three complete programs: `graph.dl`
 (reachability over a graph with a cycle), `project.dl` (a task tracker) and
@@ -377,7 +384,8 @@ awk -v awklog_query='path(a, X)?' -v awklog_format=csv -f awklog.awk graph.dl
 
 Every option has an `awklog_*` variable: `awklog_query` (several queries
 separated by newlines), `awklog_format`, `awklog_mode`, `awklog_sort`,
-`awklog_quiet`, `awklog_check`, `awklog_verbose` and `awklog_werror`. Each
+`awklog_quiet`, `awklog_check`, `awklog_scan` (`-I`), `awklog_verbose` and
+`awklog_werror`. Each
 can also be given as an `AWKLOG_*` environment variable, which is how the
 wrapper passes them. The environment is used because `awk -v` interprets
 backslash escapes in its value and would corrupt a query holding a `\n`
@@ -385,8 +393,8 @@ inside a string. When both are set, `-v` wins, unless its value is empty: an
 empty `-v` assignment counts as not given, so it cannot clear a setting the
 environment makes. Mind that same escape processing when passing a query
 with `-v` yourself. The on/off switches (`awklog_check`, `awklog_quiet`,
-`awklog_sort` and `awklog_werror`) take `0` or `1`; any other value is a
-usage error rather than a quiet "off".
+`awklog_scan`, `awklog_sort` and `awklog_werror`) take `0` or `1`; any other
+value is a usage error rather than a quiet "off".
 
 Two things the wrapper does are not done without it. It runs awk with
 `LC_ALL=C`, because BWK awk and gawk `--posix` compare strings by the
@@ -400,11 +408,23 @@ Diagnostics go to `/dev/stderr`. On a system without it, set `AWKLOG_STDERR`
 ## Limits
 
 awklog is meant for small-to-medium programs: hundreds of rules and tens of
-thousands of facts. There are no indexes, so a join scans whole relations,
-and a rule like `p(X, Z) :- a(X, Y), b(Y, Z).` can cost |a| × |b| row
-comparisons. awklog reduces this by reordering each body so that
-already-bound variables and small relations are used first, and recursion
-only revisits rows that are new.
+thousands of facts. A join reads a literal whose arguments are partly bound
+through an index on those arguments, so in `p(X, Z) :- a(X, Y), b(Y, Z).`
+each row of `a` costs about as many row comparisons as `b` has rows with
+that `Y`, not all of `b`. A literal with nothing bound still scans its whole
+relation, so a body whose literals share no variables costs the product of
+their sizes. awklog orders each body so that already-bound variables and
+small relations are used first, and recursion only revisits rows that are
+new.
+
+Indexes cost memory: about one entry per row of a relation for each set of
+its argument positions some literal looks it up by, plus a key and a count
+for each distinct combination of values at those positions. Which sets are
+used comes from the program text, not the data, so the number of indexes is
+bounded by the program; they are kept for the whole run. That holds for a
+literal read only once, too: a query such as `edge(X, 5)?` builds a full
+index of `edge` on its second column, costing one scan and about one entry
+per row, though a single scan would have answered it.
 
 The join recurses once per body literal. Bodies of a dozen literals are tested
 and fine under every awk here.
@@ -500,12 +520,24 @@ the values at the other positions, looked up in the relation's projection
 onto those positions: its rows reduced to them, as a set, built by one scan
 the first time a negation needs it and kept for the run, which is sound
 because a negated relation is complete. `-v` counts the projections built.
-A comparison is a test on the current bindings. A positive literal scans
-its whole relation: there are no indexes for joins. Instead, before each run
-of a rule, the body is reordered: filters go first as soon as their
-variables are bound, then the positive literal with the most bound
-arguments, then the smallest relation, then the earliest in the source. The
-tie-breaks make the order deterministic.
+A comparison is a test on the current bindings. A positive literal with
+nothing bound scans its whole relation. One with every argument bound, by
+variables or constants, is a single key lookup in the tuple store. One with
+some arguments bound reads its rows from an index on exactly those
+positions: for each combination of values there, the list of rows holding
+it, in the order the relation stores them. An index is built by one scan the
+first time a literal needs it, and the tuple store adds every new row to each
+index of its relation, so it stays current while recursion grows the
+relation. A lookup reads the length of its list once before its loop, as a
+scan reads the size of the relation, and so meets the same rows in the same
+order as a scan: bindings, derivations and output are identical with the
+indexes off (`-I`); only the number of rows examined, which `-v` reports as
+tuple scans, goes down. The delta literal of a semi-naive round still scans
+its delta. Before each run of a rule, the body is reordered: filters go first
+as soon as their variables are bound, then the positive literal with the
+most bound arguments, then the smallest relation, then the earliest in the
+source. The tie-breaks make the order deterministic, and indexes do not
+change it.
 
 **Semi-naive evaluation.** Within a stratum, every rule first runs once over
 the full relations. After that, any missing derivation must use a row that
@@ -529,23 +561,26 @@ loop.
 ## Development
 
 ```sh
-make test     # every case under -D semi and -D naive, under every awk found,
-              # then 25 random programs through both engines
+make test     # every case under -D semi, -D naive and -D semi -I, under every
+              # awk found, then 25 random programs through both engines,
+              # and through -D semi with and without -I
 make sweep    # the same, but fail unless BWK awk, mawk and gawk are all installed
-make fuzz     # 500 random programs through both engines (FUZZ="count seed")
+make fuzz     # 500 random programs, checked the same way (FUZZ="count seed")
 make lint     # sh -n, awk parse check, and a grep for non-POSIX constructs
 ```
 
-Each case in `tests/cases/` is a program with its expected output. Every case
-also runs through both evaluators with the whole model dumped, and the two
-dumps must match. Some cases are symlinks into `examples/`, so that the
-commands each example lists are tested too. `tests/gen.awk` writes random
-safe, stratified programs — recursion, mutual recursion, negation,
-comparisons, all three value types — and `tests/fuzz.sh` runs each through
-both evaluators under every awk: the dumps must match between the engines and
-between the awks. A failure names its seed, and the generator carries its own
-random number generator, so `awk -v seed=N -f tests/gen.awk` rebuilds the same
-program under any awk.
+Each case in `tests/cases/` is a program with its expected output, which the
+semi-naive engine must also produce with `-I`. Every case also runs through
+both evaluators, and through the semi-naive one with `-I`, with the whole
+model dumped, and the three dumps must match. Some cases are symlinks into
+`examples/`, so that the commands each example lists are tested too.
+`tests/gen.awk` writes random safe, stratified programs — recursion, mutual
+recursion, negation, comparisons, all three value types — and
+`tests/fuzz.sh` runs each through both evaluators under every awk: the dumps
+must match between the engines and between the awks, and the unsorted output
+must not change under `-I`. A failure names its seed, and the generator
+carries its own random number generator, so `awk -v seed=N -f tests/gen.awk`
+rebuilds the same program under any awk.
 
 ## License
 

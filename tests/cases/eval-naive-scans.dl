@@ -1,7 +1,7 @@
 % The naive half of the pair described in eval-semi-scans.dl: the same
 % eight-node chain, evaluated by the naive reference engine.  Keeping the
 % two as separate cases is what lets each pin its own counters: the harness
-% runs every case under both engines against one expected stderr.
+% runs every case under -D semi, -D naive and -D semi -I against one stderr.
 edge(1, 2).
 edge(2, 3).
 edge(3, 4).

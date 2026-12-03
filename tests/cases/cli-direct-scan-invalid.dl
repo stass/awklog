@@ -1,0 +1,5 @@
+% awklog_scan, the -I switch, is checked by value when awklog.awk runs
+% directly, as every on/off switch is: read as a number, "yes" would quietly
+% mean "off".
+p(a).
+p(X)?

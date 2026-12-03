@@ -24,10 +24,12 @@
 #	NAME.status	expected exit status		(default: 0)
 #
 # Every case runs under -D semi and -D naive, under every awk found, and both
-# engines must produce NAME.out.  Each case is then run a third time per awk
-# with AWKLOG_DUMP=1, which prints every relation, and the two engines' dumps
-# must be byte-identical: that compares the whole model, not only the rows
-# the case's queries happen to ask for.
+# engines must produce NAME.out; so must -D semi -I, which turns the join
+# indexes off, with the same exit status.  Each case is then run again per awk
+# with AWKLOG_DUMP=1, which prints every relation, under -D semi, -D naive and
+# -D semi -I, and the three dumps must be byte-identical: that compares the
+# whole model, not only the rows the case's queries happen to ask for, and
+# checks every indexed lookup against a plain scan.
 #
 # A case NAME.dl may be a symlink into examples/, so that every command an
 # example documents is pinned by a case and the two cannot drift apart.
@@ -55,7 +57,8 @@ export AWKLOG_AWK
 # awklog.awk without it, so a stray AWKLOG_QUIET in the caller's shell would
 # otherwise silence that case's output.
 unset AWKLOG_CHECK AWKLOG_DUMP AWKLOG_FORMAT AWKLOG_MODE AWKLOG_QUERY \
-	AWKLOG_QUIET AWKLOG_SORT AWKLOG_STDERR AWKLOG_VERBOSE AWKLOG_WERROR
+	AWKLOG_QUIET AWKLOG_SCAN AWKLOG_SORT AWKLOG_STDERR AWKLOG_VERBOSE \
+	AWKLOG_WERROR
 
 if [ ! -x "$AWKLOG" ]; then
 	echo "run.sh: $AWKLOG is not executable" >&2
@@ -100,39 +103,60 @@ check_err() {
 	return 0
 }
 
-# invoke NAME AWKCMD MODE WHEN -- run one case under the caller's redirections,
-# with the case's arguments in $args.  WHEN says where the engine is chosen:
-# "first" puts it before those arguments, so that a case may pin its own, and
-# "last" after them, so that it wins.  A direct case chooses it with -v, the
-# one channel awk -f leaves it.  stdin is /dev/null so that a case cannot reach
-# the harness's own, whatever the program under test decides to read.
+# invoke NAME AWKCMD MODE WHEN [scan] -- run one case under the caller's
+# redirections, with the case's arguments in $args.  WHEN says where the
+# engine is chosen: "first" puts it before those arguments, so that a case may
+# pin its own, and "last" after them, so that it wins.  A direct case chooses
+# it with -v, the one channel awk -f leaves it.  "scan" turns the join indexes
+# off, as -I does, always before the case's arguments, so that a case that
+# sets the switch itself keeps its own value.  stdin is /dev/null so that a
+# case cannot reach the harness's own, whatever the program under test decides
+# to read.
 #
 # Globbing is off while $args is split: a query such as edge(X,Y)? is also a
 # pattern, and a file in the caller's directory that matched it would silently
 # take its place.
 # shellcheck disable=SC2086
 invoke() {
+	inv_scan=
+	inv_direct_scan=
+	if [ "${5:-}" = scan ]; then
+		inv_scan=-I
+		inv_direct_scan="-v awklog_scan=1"
+	fi
 	set -f
 	if [ -f "$1.direct" ] && [ "$4" = first ]; then
-		$2 -v awklog_mode="$3" $args -f "$AWKLOG_AWK" "$1.dl" < /dev/null
+		$2 $inv_direct_scan -v awklog_mode="$3" $args \
+			-f "$AWKLOG_AWK" "$1.dl" < /dev/null
 	elif [ -f "$1.direct" ]; then
-		$2 $args -v awklog_mode="$3" -f "$AWKLOG_AWK" "$1.dl" < /dev/null
+		$2 $inv_direct_scan $args -v awklog_mode="$3" \
+			-f "$AWKLOG_AWK" "$1.dl" < /dev/null
 	elif [ "$4" = first ]; then
-		"$AWKLOG" -D "$3" $args "$1.dl" < /dev/null
+		"$AWKLOG" $inv_scan -D "$3" $args "$1.dl" < /dev/null
 	else
-		"$AWKLOG" $args -D "$3" "$1.dl" < /dev/null
+		"$AWKLOG" $inv_scan $args -D "$3" "$1.dl" < /dev/null
 	fi
 	invoke_status=$?
 	set +f
 	return "$invoke_status"
 }
 
+# run_case DL AWKCMD MODE -- MODE is semi, naive, or scan, which is semi with
+# the join indexes off.
 run_case() {
 	dl=$1
 	awkcmd=$2
 	mode=$3
 	name=${dl%.dl}
 	base=${name##*/}
+	engine=$mode
+	lookup=
+	label=$mode
+	if [ "$mode" = scan ]; then
+		engine=semi
+		lookup=scan
+		label="semi -I"
+	fi
 
 	# No arguments by default: a case that prints rows pins the order the
 	# evaluator produces them in.  That order is unspecified and differs
@@ -150,11 +174,11 @@ run_case() {
 
 	total=$((total + 1))
 	AWK=$awkcmd; export AWK
-	invoke "$name" "$awkcmd" "$mode" first > "$tmp/out" 2> "$tmp/err"
+	invoke "$name" "$awkcmd" "$engine" first $lookup > "$tmp/out" 2> "$tmp/err"
 	got_status=$?
 
 	if [ "$got_status" -ne "$want_status" ]; then
-		report_fail "$base" "$awkcmd" "$mode" \
+		report_fail "$base" "$awkcmd" "$label" \
 			"exit status $got_status, expected $want_status"
 		sed 's/^/    | /' "$tmp/err"
 		return 1
@@ -167,14 +191,31 @@ run_case() {
 		want_out=$tmp/empty
 	fi
 	if ! diff -u "$want_out" "$tmp/out" > "$tmp/diff" 2>&1; then
-		report_fail "$base" "$awkcmd" "$mode" "stdout differs"
+		report_fail "$base" "$awkcmd" "$label" "stdout differs"
 		sed 's/^/    | /' "$tmp/diff"
 		return 1
 	fi
 
+	# An index changes only the work a run does, and two -v counters are
+	# all that report it: the tuple scans and the indexes built.  Under -I
+	# both the expected and the actual stderr lose those two, and the rest
+	# must match as it does with the indexes on.
+	want_err=$name.err
+	want_stderr=$name.stderr
+	if [ "$mode" = scan ]; then
+		for f in err stderr; do
+			[ -f "$name.$f" ] || continue
+			counters_out < "$name.$f" > "$tmp/want.$f"
+		done
+		want_err=$tmp/want.err
+		want_stderr=$tmp/want.stderr
+		counters_out < "$tmp/err" > "$tmp/err.counted"
+		mv "$tmp/err.counted" "$tmp/err"
+	fi
+
 	if [ -f "$name.err" ]; then
-		if ! missing=$(check_err "$name.err" "$tmp/err"); then
-			report_fail "$base" "$awkcmd" "$mode" \
+		if ! missing=$(check_err "$want_err" "$tmp/err"); then
+			report_fail "$base" "$awkcmd" "$label" \
 				"stderr does not match: $missing"
 			sed 's/^/    | /' "$tmp/err"
 			return 1
@@ -191,21 +232,30 @@ run_case() {
 				$0 = substr($0, 1, i - 1) substr($0, i + length(dir))
 			print
 		}' "$tmp/err" > "$tmp/err.rel"
-		if ! diff -u "$name.stderr" "$tmp/err.rel" > "$tmp/diff" 2>&1; then
-			report_fail "$base" "$awkcmd" "$mode" "stderr differs"
+		if ! diff -u "$want_stderr" "$tmp/err.rel" > "$tmp/diff" 2>&1; then
+			report_fail "$base" "$awkcmd" "$label" "stderr differs"
 			sed 's/^/    | /' "$tmp/diff"
 			return 1
 		fi
 	fi
 
-	[ "${VERBOSE:-0}" = 1 ] && echo "ok   $base [$awkcmd -D $mode]"
+	[ "${VERBOSE:-0}" = 1 ] && echo "ok   $base [$awkcmd -D $label]"
 	return 0
 }
 
-# Differential check: the same program through both engines must
-# leave every relation identical.  AWKLOG_DUMP prints those relations, sorted,
-# and suppresses the queries' own rows, whose order is an engine artefact and
-# would otherwise make two agreeing engines look like they diverged.
+# counters_out -- stdin to stdout without the -v counters an index changes:
+# the tuple scans at the end of the evaluation line, and the line counting
+# the indexes built.  It applies to expected patterns and actual stderr
+# alike.
+counters_out() {
+	sed -e '/index(es) built$/d' -e 's/, [0-9]* tuple scan(s)$//'
+}
+
+# Differential check: the same program through both engines, and through the
+# semi-naive one with its join indexes off, must leave every relation
+# identical.  AWKLOG_DUMP prints those relations, sorted, and suppresses the
+# queries' own rows, whose order is an engine artefact and would otherwise
+# make two agreeing engines look like they diverged.
 #
 # -D comes after the case's own arguments so that it wins over any -D they
 # carry: eval-semi-scans and its naive twin pin one engine each, and comparing
@@ -240,11 +290,18 @@ diff_case() {
 	semi_status=$?
 	invoke "$name" "$awkcmd" naive last > "$tmp/dump.naive" 2> /dev/null
 	naive_status=$?
+	invoke "$name" "$awkcmd" semi last scan > "$tmp/dump.scan" 2> /dev/null
+	scan_status=$?
 	unset AWKLOG_DUMP
 
 	if [ "$semi_status" -ne "$naive_status" ]; then
 		report_fail "$base" "$awkcmd" "naive/semi" \
 			"exit status $naive_status under naive, $semi_status under semi"
+		return 1
+	fi
+	if [ "$scan_status" -ne "$semi_status" ]; then
+		report_fail "$base" "$awkcmd" "semi/semi -I" \
+			"exit status $scan_status under -I, $semi_status without"
 		return 1
 	fi
 	if [ "$semi_status" -ne "$want_status" ]; then
@@ -256,6 +313,12 @@ diff_case() {
 	if ! diff -u "$tmp/dump.naive" "$tmp/dump.semi" > "$tmp/diff" 2>&1; then
 		report_fail "$base" "$awkcmd" "naive/semi" \
 			"the two engines disagree"
+		sed 's/^/    | /' "$tmp/diff"
+		return 1
+	fi
+	if ! diff -u "$tmp/dump.scan" "$tmp/dump.semi" > "$tmp/diff" 2>&1; then
+		report_fail "$base" "$awkcmd" "semi/semi -I" \
+			"indexed lookups and plain scans disagree"
 		sed 's/^/    | /' "$tmp/diff"
 		return 1
 	fi
@@ -297,7 +360,7 @@ fi
 
 while IFS= read -r dl; do
 	[ -z "$dl" ] && continue
-	for mode in semi naive; do
+	for mode in semi naive scan; do
 		while IFS= read -r awkcmd; do
 			[ -z "$awkcmd" ] && continue
 			run_case "$dl" "$awkcmd" "$mode"

@@ -13,12 +13,13 @@ prog=${0##*/}
 
 usage() {
 	cat <<USAGE
-usage: $prog [-Wcnsv] [-D mode] [-F format] [-q query] [file ...]
+usage: $prog [-IWcnsv] [-D mode] [-F format] [-q query] [file ...]
 
   -c          check the program only; do not evaluate or print results
   -D mode     evaluation engine: semi (default) or naive
   -F format   output format: text (default), csv or tsv
   -h          print this message and exit
+  -I          build no join indexes: every literal scans its whole relation
   -n          suppress query output
   -q query    run a query after loading the program; repeatable
   -s          sort each query's rows by value
@@ -38,18 +39,20 @@ check=
 mode=
 format=
 quiet=
+scan=
 sort=
 verbose=0
 werror=
 query=
 queries=0
 
-while getopts cD:F:hnq:svW opt; do
+while getopts cD:F:hInq:svW opt; do
 	case $opt in
 	c)	check=1 ;;
 	D)	mode=$OPTARG ;;
 	F)	format=$OPTARG ;;
 	h)	usage; exit 0 ;;
+	I)	scan=1 ;;
 	n)	quiet=1 ;;
 	q)	if [ "$queries" -eq 0 ]; then
 			query=$OPTARG
@@ -130,12 +133,13 @@ AWKLOG_FORMAT=$format
 AWKLOG_MODE=$mode
 AWKLOG_QUERY=$query
 AWKLOG_QUIET=$quiet
+AWKLOG_SCAN=$scan
 AWKLOG_SORT=$sort
 AWKLOG_VERBOSE=$verbose
 AWKLOG_WERROR=$werror
 AWKLOG_STDERR=${AWKLOG_STDERR:-/dev/stderr}
 export AWKLOG_CHECK AWKLOG_FORMAT AWKLOG_MODE AWKLOG_QUERY AWKLOG_QUIET \
-	AWKLOG_SORT AWKLOG_STDERR AWKLOG_VERBOSE AWKLOG_WERROR
+	AWKLOG_SCAN AWKLOG_SORT AWKLOG_STDERR AWKLOG_VERBOSE AWKLOG_WERROR
 
 # -s orders strings bytewise, and BWK awk and gawk --posix compare strings
 # by the locale's collation, so the locale is C whatever the environment
