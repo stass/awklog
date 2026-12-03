@@ -213,6 +213,12 @@ function init(   code) {
 	FUNCTION_ARITY["hex"] = 2
 	FUNCTION_ARITY["symbol"] = 1
 	FUNCTION_ARITY["is_symbol"] = 1
+	FUNCTION_ARITY["integer"] = 1
+	FUNCTION_ARITY["is_integer"] = 1
+	# The calls that cannot fail over a plain term, which the planner runs
+	# with the tests that cannot fail (see operand_total()).
+	TOTAL_CALL["is_symbol"] = 1
+	TOTAL_CALL["is_integer"] = 1
 	# The widest field hex pads to: the 16 digits of a 64-bit word, which
 	# covers the 14 that INT_EXACT_MAX takes; cat builds a wider one.
 	HEX_WIDTH_MAX = 16
@@ -768,15 +774,20 @@ function lex_word_kind(w,   kind) {
 }
 
 # The token kind of the string w, or "" when no token is spelled that way.
-# The lexer and symbol() both ask it, so one rule says which strings spell a
-# symbol: the IDENTs.
+# The lexer, symbol() and integer() all ask it, so one rule says which strings
+# spell a symbol, the IDENTs, and which the digits of an integer, the INTs.
 function word_kind(w,   c) {
 	# Tested apart because the awks disagree on index(s, "").
 	if (w == "")
 		return ""
-	# The lexer passes a whole WORDCH run; symbol() may pass any bytes.
+	# The lexer passes a whole WORDCH run; symbol() and integer() may pass
+	# any bytes.
 	if (lex_span(w, 1, WORDCH) != byte_count(w))
 		return ""
+	# The lexer scans a run that starts with a digit itself, and stops it
+	# at the first byte that is not one.
+	if (lex_span(w, 1, DIGITS) == byte_count(w))
+		return "INT"
 	if (w == "not")
 		return "not"
 	if (w == "_")
@@ -1572,16 +1583,16 @@ function parse_comparison(r, i,   op) {
 	}
 }
 
-# Whether operand k of comparison i cannot fail: a lone term, or is_symbol()
-# of one.  Such a guard then runs as soon as its term is bound, like any
-# other test that cannot fail, so is_symbol(T) = 1 protects a symbol(T)
-# wherever the two are written.  An argument that is itself an expression
-# may fail, and leaves the call fallible.
+# Whether operand k of comparison i cannot fail: a lone term, or a call of
+# TOTAL_CALL over one.  Such a guard then runs as soon as its term is bound,
+# like any other test that cannot fail, so is_symbol(T) = 1 protects a
+# symbol(T) wherever the two are written.  An argument that is itself an
+# expression may fail, and leaves the call fallible.
 function operand_total(r, i, k,   e) {
 	if (term_kind[r, i, k] != 5)
 		return 1
 	e = term_val[r, i, k]
-	return expr_n[e] == 2 && expr_op[e, 2] == "is_symbol"
+	return expr_n[e] == 2 && (expr_op[e, 2] in TOTAL_CALL)
 }
 
 # An expression is a postfix program over one value stack:
@@ -4162,7 +4173,7 @@ function source_tuple(source, p, k) {
 # bindings the engine happened to reach it with.  Only expressions fail:
 # arithmetic, and text calls such as a substr position that is not an
 # integer or a result longer than the text limit; and aggregates.  An
-# is_symbol of a plain term is the one call that cannot (operand_total).
+# is_symbol or is_integer of a plain term cannot (operand_total).
 function eval_compare(r, i,   op, a, b, order) {
 	a = operand_value(r, i, 1)
 	b = operand_value(r, i, 2)
@@ -4352,6 +4363,10 @@ function call_apply(e, j, op, stack, base, argc,   a, b) {
 		return text_symbol(e, j, a)
 	if (op == "is_symbol")
 		return value_encode("n", spells_symbol(a))
+	if (op == "integer")
+		return text_integer(e, j, a)
+	if (op == "is_integer")
+		return value_encode("n", spells_integer(a))
 	# min and max take the order comparisons use, so they apply to any
 	# two values: an integer is below every symbol, a symbol below every
 	# string.
@@ -4449,6 +4464,52 @@ function spells_symbol(v,   tag, t) {
 		return 0
 	t = value_text(v)
 	return byte_count(t) <= TEXT_LIMIT && word_kind(t) == "IDENT"
+}
+
+# The integer v holds or spells: an integer, which is its own value, or a
+# string the lexer would read as an integer literal, an optional "-" joined
+# to decimal digits.  Either must lie in the range arithmetic takes, so that
+# the result can be computed with.
+function text_integer(e, j, v,   tag) {
+	if (spells_integer(v))
+		return value_encode("n", value_text(v))
+	tag = substr(v, 1, 1)
+	if (tag == "s")
+		fail(e, j, "value of integer is the " value_noun(v))
+	if (tag == "n" || digits_signed(value_text(v))) {
+		# Digits over the text limit are not quoted back, so one bad value
+		# cannot make a diagnostic line that long.
+		if (tag == "q" && byte_count(value_text(v)) > TEXT_LIMIT)
+			fail(e, j, "value of integer is a string of digits longer " \
+				"than " TEXT_LIMIT " bytes, outside the exact integer range")
+		fail(e, j, "value of integer is the " value_noun(v) \
+			", outside the exact integer range")
+	}
+	if (byte_count(value_text(v)) > TEXT_LIMIT)
+		fail(e, j, "value of integer is a string longer than " \
+			TEXT_LIMIT " bytes")
+	fail(e, j, "value of integer is the " value_noun(v) \
+		", not the spelling of an integer")
+}
+
+# 1 when integer() accepts v, an exact integer or a string that spells one,
+# else 0, so that a rule can test a computed text before it converts it.
+function spells_integer(v,   tag, t) {
+	tag = substr(v, 1, 1)
+	if (tag == "n")
+		return int_exact(substr(v, 3) + 0)
+	if (tag != "q")
+		return 0
+	t = value_text(v)
+	return digits_signed(t) && int_exact(t + 0)
+}
+
+# 1 when t is an integer literal as the program would spell it: digits, with
+# a "-" directly before them or not.
+function digits_signed(t) {
+	if (substr(t, 1, 1) == "-")
+		t = substr(t, 2)
+	return word_kind(t) == "INT"
 }
 
 # The first position of t's text in v's text: 1 for an empty t, 0 if absent.

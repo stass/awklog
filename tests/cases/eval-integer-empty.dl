@@ -1,0 +1,4 @@
+% The empty string spells no integer.
+p("").
+q(N) :- p(T), N = integer(T).
+q(N)?

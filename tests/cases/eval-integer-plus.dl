@@ -1,0 +1,4 @@
+% Only "-" is a sign; the language has no "+" before a literal.
+p("+5").
+q(N) :- p(T), N = integer(T).
+q(N)?

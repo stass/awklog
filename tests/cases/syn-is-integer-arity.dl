@@ -1,0 +1,3 @@
+% is_integer takes one argument.
+q(N) :- N = is_integer().
+q(N)?

@@ -252,20 +252,24 @@ a value: a string's bytes, a symbol's spelling, or an integer's digits.
 | `hex(V, W)` | the string of V's lowercase hexadecimal digits, padded with zeros on the left to at least W digits; V an integer from 0 to 2⁵³ − 1, W from 1 to 16 |
 | `symbol(V)` | the symbol V spells: V a symbol, which is its own value, or a string the lexer would read as a symbol |
 | `is_symbol(V)` | the integer `1` when `symbol(V)` accepts V, else `0` |
+| `integer(V)` | the integer V spells: V an integer, which is its own value, or a string the lexer would read as an integer literal; within ±(2⁵³ − 1) |
+| `is_integer(V)` | the integer `1` when `integer(V)` accepts V, else `0` |
 
 ```prolog
 full(P, N) :- person(P, First, Last), N = cat(First, " ", Last).
 short(W) :- word(W), length(W) <= 3.
 setting(K, V) :- line(S), I = index(S, "="), I > 0,
     K = substr(S, 1, I - 1), V = substr(S, I + 1, length(S) - I).
+next_port(M) :- setting("port", V), M = integer(V) + 1.
 rgb(C, S) :- color(C, R, G, B), S = cat(hex(R, 2), hex(G, 2), hex(B, 2)).
 ```
 
 The third rule splits `"port=8080"` into the strings `"port"` and
-`"8080"`, and the last spells `color(tan, 210, 180, 140)` as `"d2b48c"`.
+`"8080"`, the fourth reads `"8080"` as the integer `8080` and gives
+`8081`, and the last spells `color(tan, 210, 180, 140)` as `"d2b48c"`.
 A result of `cat`, `upper`, `lower`, `substr` or `hex` is always a string,
 never the symbol or integer its text spells: `cat(1, 2)` is `"12"`, not
-`12`.
+`12`; `symbol` and `integer` convert it.
 
 `symbol` is how a string becomes a symbol, so that a name read as text, or
 cut out of one, joins relations keyed by symbols and equals symbol
@@ -296,6 +300,18 @@ malformed(P) :- part(P, _, N), is_symbol(N) = 0.
 `malformed` instead of stopping the run. A comparison of `is_symbol` over a
 plain term with a term cannot fail, so it runs before `symbol` wherever it
 is written (see [Semantics](#semantics)).
+
+`integer` is how a string becomes an integer that arithmetic can take. The
+string must spell an integer literal as the lexer reads one: decimal
+digits, leading zeros allowed, with a `-` directly before them or not; no
+`+`, no space, no fraction or exponent. The value must lie within
+±(2⁵³ − 1), the range arithmetic is exact on, and an integer argument is
+its own value under the same bound. Any other value fails the run where
+the call is written: `value of integer is the string "12a", not the
+spelling of an integer`, `value of integer is the string
+"9007199254740992", outside the exact integer range`, `value of integer is
+the symbol port`. `is_integer` asks the same question and never fails, and
+guards `integer` wherever it is written, as `is_symbol` guards `symbol`.
 
 `length`, `substr` and `index` count **bytes, not characters**. In UTF-8,
 `"é"` is two bytes, so `length("café")` is `5`, `index("café", "é")` is `4`,
@@ -662,7 +678,8 @@ The guard rules under Semantics below give the exact order.
   range, and on a zero divisor. A text function fails only as described
   under [The language](#the-language): `substr` on a position or length
   that is no such integer, `hex` on a value or width outside its range,
-  `symbol` on a value that spells no symbol, and `cat`, `upper`, `lower`
+  `symbol` on a value that spells no symbol, `integer` on one that spells
+  no integer within that range, and `cat`, `upper`, `lower`
   or `substr` on a result longer than 65,536 bytes. An aggregate fails when `sum` meets a value that is no such
   integer or reaches a total beyond that range (its partial sums may pass
   it, in whatever order the rows come), and when `join` would build a
@@ -674,12 +691,13 @@ The guard rules under Semantics below give the exact order.
   reported at the operator or call that failed (see
   [Diagnostics](#diagnostics-and-exit-status)). A comparison without an
   operator or a call never fails, and neither does one whose only call is
-  `is_symbol` of a plain term; each runs as soon as its variables are
-  bound, before every comparison that can fail, wherever it is written: so in
+  `is_symbol` or `is_integer` of a plain term; each runs as soon as its
+  variables are bound, before every comparison that can fail, wherever it
+  is written: so in
   `ratio(N, D), N / D > 3, D != 0` the guard `D != 0` keeps the zero
   divisor away from the division, and in `raw(T), S = symbol(T),
   is_symbol(T) = 1` the guard keeps a bad name away from `symbol`. An
-  `is_symbol` over an argument that can fail, such as
+  `is_symbol` or `is_integer` over an argument that can fail, such as
   `is_symbol(substr(T, 2, 5))`, can fail too and runs among the others.
   Comparisons that can fail run last, and so do aggregates: each
   time, the first one written whose inputs are bound runs next, so one of
@@ -1117,7 +1135,11 @@ or label) holds at most 65,536 bytes too, a syntax error at the name (`word
 longer than 65536 bytes`). A string literal has no such cap, so a fact may
 carry a long text, and `length` reads it whole; `symbol` refuses one longer
 than a name, since no program could spell its symbol (`value of symbol is a
-string longer than 65536 bytes`), and `is_symbol` gives it `0`.
+string longer than 65536 bytes`), and `is_symbol` gives it `0`. `integer`
+does not quote back a string that long either: `value of integer is a
+string longer than 65536 bytes`, or, when it is all digits, `value of
+integer is a string of digits longer than 65536 bytes, outside the exact
+integer range`.
 
 Every table that grows with the data is charged one **cell** per entry:
 stored tuples, negation projections, the results of aggregates and the

@@ -1,0 +1,4 @@
+% A string spelling -(2^53) is past the range arithmetic takes.
+p("-9007199254740992").
+q(N) :- p(T), N = integer(T).
+q(N)?

@@ -1,0 +1,9 @@
+% is_integer of a plain term cannot fail, so it runs as soon as its term is
+% bound, before every literal that can fail: written after N = integer(T), it
+% still keeps "8x", "", red and an integer past the exact range away from
+% integer.  So does is_integer(T) != 0.
+raw("8080"). raw("8x"). raw(""). raw(red). raw(-3). raw(9007199254740992).
+ok(N) :- raw(T), N = integer(T), M = N + 1, M > 0, is_integer(T) = 1.
+ok(N)?
+also(N) :- raw(T), N = integer(T), is_integer(T) != 0.
+also(N)?

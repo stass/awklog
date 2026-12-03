@@ -1,0 +1,14 @@
+% A column declared integer is filled by integer(): the numbers parsed out of
+% "key=value" lines are integers, so the declaration accepts them, and a
+% value that spells none is listed instead of stopping the run.
+#decl port(name: symbol, number: integer).
+line("http=80"). line("https=443"). line("dns=x53").
+setting(K, V) :- line(S), I = index(S, "="), I > 0,
+    K = substr(S, 1, I - 1), V = substr(S, I + 1, length(S) - I).
+port(P, N) :- setting(K, V), is_integer(V) = 1, P = symbol(K),
+    N = integer(V).
+bad(K) :- setting(K, V), is_integer(V) = 0.
+port(P, N)?
+next(P, M) :- port(P, N), M = N + 1.
+next(P, M)?
+bad(K)?

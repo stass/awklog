@@ -1,0 +1,16 @@
+% integer(V) gives the integer a string spells, as the lexer would read it as
+% a literal: digits, with a "-" directly before them or not, leading zeros
+% allowed.  The result computes with arithmetic and equals the integer
+% constant, not the string of the same text.  An integer is its own value.
+% The edges of the exact range, -(2^53 - 1) and 2^53 - 1, are accepted.
+text("0"). text("-0"). text("42"). text("-17"). text("007"). text("-007").
+text("9007199254740991"). text("-9007199254740991").
+text(5). text(-9007199254740991).
+num(T, N) :- text(T), N = integer(T).
+num(T, N)?
+next(N, M) :- num(_, N), M = N + 1, N < 100.
+next(N, M)?
+same(T) :- num(T, N), N = 42.
+same(T)?
+string(T) :- num(T, N), N = "42".
+string(T)?

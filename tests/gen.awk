@@ -233,10 +233,11 @@ function arith_expr(   ops, left, op) {
 
 # A call of a text function over bound variables and constants.  Every one
 # takes any value, and substr's positions are small integers, some outside
-# the text, so a call never fails.  is_symbol of a plain term is the one call
-# the planner treats as unable to fail, so it runs among the early tests.
+# the text, so a call never fails.  is_symbol and is_integer of a plain term
+# are the calls the planner treats as unable to fail, so they run among the
+# early tests.
 function text_call(   f) {
-	f = rnd(9)
+	f = rnd(10)
 	if (f == 0)
 		return "length(" bound_term() ")"
 	if (f == 1)
@@ -253,6 +254,8 @@ function text_call(   f) {
 		return "min(" bound_term() ", " bound_term() ")"
 	if (f == 7)
 		return "is_symbol(" bound_term() ")"
+	if (f == 8)
+		return "is_integer(" bound_term() ")"
 	return "max(" bound_term() ", " bound_term() ")"
 }
 

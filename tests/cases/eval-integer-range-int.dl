@@ -1,0 +1,4 @@
+% An integer from the data past the exact range is not passed on.
+p(9007199254740992).
+q(N) :- p(T), N = integer(T).
+q(N)?

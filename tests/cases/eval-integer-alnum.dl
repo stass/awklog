@@ -1,0 +1,4 @@
+% Digits followed by a letter spell no integer.
+p("12a").
+q(N) :- p(T), N = integer(T).
+q(N)?
