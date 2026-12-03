@@ -242,17 +242,21 @@ a value: a string's bytes, a symbol's spelling, or an integer's digits.
 | `substr(A, P, N)` | the string of the bytes of A's text at positions `P` to `P + N - 1` (the first byte is position 1) that exist: `substr("hello", 4, 10)` is `"lo"`, and a range wholly outside the text is `""` |
 | `index(A, B)` | the integer position of the first B's text in A's text, `0` if absent, `1` if B's text is empty |
 | `min(A, B)`, `max(A, B)` | the lesser or greater of two values by the order comparisons use (see Semantics); either may be of any type |
+| `hex(V, W)` | the string of V's lowercase hexadecimal digits, padded with zeros on the left to at least W digits; V an integer from 0 to 2⁵³ − 1, W from 1 to 16 |
 
 ```prolog
 full(P, N) :- person(P, First, Last), N = cat(First, " ", Last).
 short(W) :- word(W), length(W) <= 3.
 setting(K, V) :- line(S), I = index(S, "="), I > 0,
     K = substr(S, 1, I - 1), V = substr(S, I + 1, length(S) - I).
+rgb(C, S) :- color(C, R, G, B), S = cat(hex(R, 2), hex(G, 2), hex(B, 2)).
 ```
 
-The last rule splits `"port=8080"` into the strings `"port"` and `"8080"`.
-A result of `cat`, `upper`, `lower` or `substr` is always a string, never
-the symbol or integer its text spells: `cat(1, 2)` is `"12"`, not `12`.
+The third rule splits `"port=8080"` into the strings `"port"` and
+`"8080"`, and the last spells `color(tan, 210, 180, 140)` as `"d2b48c"`.
+A result of `cat`, `upper`, `lower`, `substr` or `hex` is always a string,
+never the symbol or integer its text spells: `cat(1, 2)` is `"12"`, not
+`12`.
 
 `length`, `substr` and `index` count **bytes, not characters**. In UTF-8,
 `"é"` is two bytes, so `length("café")` is `5`, `index("café", "é")` is `4`,
@@ -261,13 +265,17 @@ that is no longer valid UTF-8. `upper("café")` is `"CAFé"`.
 
 `substr`'s position and length must be integers. Anything else stops the run
 where the call is written, as an arithmetic failure does:
-`position of substr is the symbol first`. Every other argument may be any
-value, so no other call fails, except one whose result would be longer than
-65,536 bytes: `string longer than 65536 bytes`. Calls nest like
-parentheses, toward the same depth limit (see [Limits](#limits)), and a `_`
-cannot be an argument. Calling a function with the wrong number of
-arguments (`substr takes 3 arguments, not 2`), or a name that is no
-function (`unknown function 'reverse'`), is a syntax error.
+`position of substr is the symbol first`. `hex`'s value must be an integer
+from 0 to 2⁵³ − 1 and its width one from 1 to 16, or the call fails the
+same way: `value of hex is -1, not from 0 to 9007199254740991`, `width of
+hex is 17, not from 1 to 16`. A value with more digits than the width keeps
+them all, so `hex(4096, 1)` is `"1000"`. Every other argument may be any value, so no other call
+fails, except one whose result would be longer than 65,536 bytes: `string
+longer than 65536 bytes`. Calls nest like parentheses, toward the same depth
+limit (see [Limits](#limits)), and a `_` cannot be an argument. Calling a
+function with the wrong number of arguments (`substr takes 3 arguments, not
+2`), or a name that is no function (`unknown function 'reverse'`), is a
+syntax error.
 
 The function names are not reserved. A literal that begins with one and
 `(` is a call only when a comparator or an operator follows the closing
@@ -404,12 +412,13 @@ rules in a file, and of literals in a body, does not change the result.
   integer (a symbol or a string from the data, say), on a result beyond that
   range, and on a zero divisor. A text function fails only as described
   under [The language](#the-language): `substr` on a position or length
-  that is no such integer, and `cat`, `upper`, `lower` or `substr` on a
-  result longer than 65,536 bytes. An aggregate fails when `sum` meets a
-  value that is no such integer or reaches a total beyond that range (its
-  partial sums may pass it, in whatever order the rows come), and when
-  `join` would build a string longer than 65,536 bytes; it is reported at
-  the aggregate's variable. Whether an aggregate fails does not depend on
+  that is no such integer, `hex` on a value or width outside its range,
+  and `cat`, `upper`, `lower` or `substr` on a result longer than 65,536
+  bytes. An aggregate fails when `sum` meets a value that is no such
+  integer or reaches a total beyond that range (its partial sums may pass
+  it, in whatever order the rows come), and when `join` would build a
+  string longer than 65,536 bytes; it is reported at the aggregate's
+  variable. Whether an aggregate fails does not depend on
   the evaluator, but when several of its values are bad, `sum` names the
   first it meets in the order the rows are stored, so which one it names
   may. The first failure stops the run,

@@ -186,6 +186,10 @@ function init(   code) {
 	FUNCTION_ARITY["index"] = 2
 	FUNCTION_ARITY["min"] = 2
 	FUNCTION_ARITY["max"] = 2
+	FUNCTION_ARITY["hex"] = 2
+	# The widest field hex pads to: the 16 digits of a 64-bit word, which
+	# covers the 14 that INT_EXACT_MAX takes; cat builds a wider one.
+	HEX_WIDTH_MAX = 16
 	case_probed = 0
 	# The reducers of an aggregate, with their number of arguments.  A
 	# reducer's name is a word of the language only before its braces, so
@@ -3142,6 +3146,8 @@ function call_apply(e, j, op, stack, base, argc,   a, b) {
 		return text_substr(e, j, a, b, stack[base + 2])
 	if (op == "index")
 		return text_index(a, b)
+	if (op == "hex")
+		return text_hex(e, j, a, b)
 	# min and max take the order comparisons use, so they apply to any
 	# two values: an integer is below every symbol, a symbol below every
 	# string.
@@ -3216,6 +3222,39 @@ function text_index(v, t,   needle) {
 	if (needle == "")
 		return value_encode("n", 1)
 	return value_encode("n", index(value_text(v), needle))
+}
+
+# The lowercase hexadecimal digits of v, padded with zeros on the left to at
+# least width_v digits.  The digits come from repeated division rather than
+# printf("%x"), which POSIX defines only on the C int range: below 2^53, a
+# division by 16 and int() of the quotient are exact, so every awk spells
+# them alike.
+function text_hex(e, j, v, width_v,   x, width, digits, d) {
+	x = hex_operand(e, j, v, "value of hex", 0, INT_EXACT_MAX)
+	width = hex_operand(e, j, width_v, "width of hex", 1, HEX_WIDTH_MAX)
+	digits = ""
+	do {
+		d = x - 16 * int(x / 16)
+		digits = substr("0123456789abcdef", d + 1, 1) digits
+		x = int(x / 16)
+	} while (x > 0)
+	while (byte_count(digits) < width)
+		digits = "0" digits
+	return text_result(e, j, digits)
+}
+
+# The integer an encoded value holds, or a failure naming its role (what)
+# when it is no integer from low to high.  One message covers both ends of
+# the range, so 2^53, which 2^53 + 1 also rounds to, is refused in the
+# same words as -1.
+function hex_operand(e, j, v, what, low, high,   x) {
+	if (substr(v, 1, 1) != "n")
+		fail(e, j, what " is the " value_noun(v))
+	x = substr(v, 3) + 0
+	if (x < low || x > high)
+		fail(e, j, what " is " number_text(x) ", not from " \
+			number_text(low) " to " number_text(high))
+	return x
 }
 
 # ------------------------------------------------------------- aggregates ---

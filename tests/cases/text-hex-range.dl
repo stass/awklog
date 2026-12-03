@@ -1,0 +1,6 @@
+% 2^53 is the double that 2^53 + 1 also rounds to, so hex refuses it in the
+% same words as a negative value, rather than spell a value that may not be
+% the one written.
+p(9007199254740993).
+q(H) :- p(V), H = hex(V, 1).
+q(H)?

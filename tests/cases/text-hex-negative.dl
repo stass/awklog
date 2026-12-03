@@ -1,0 +1,5 @@
+% The value of hex is a non-negative integer; a negative one fails the
+% evaluation rather than spelling a two's complement.
+p(-1).
+q(H) :- p(V), H = hex(V, 2).
+q(H)?

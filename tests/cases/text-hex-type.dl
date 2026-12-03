@@ -1,0 +1,4 @@
+% The value of hex is an integer; a string fails the evaluation.
+p("ff").
+q(H) :- p(V), H = hex(V, 2).
+q(H)?

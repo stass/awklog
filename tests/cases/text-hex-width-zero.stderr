@@ -1,0 +1,1 @@
+text-hex-width-zero.dl:2:13: error: width of hex is 0, not from 1 to 16

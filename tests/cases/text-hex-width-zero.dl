@@ -1,0 +1,3 @@
+% A width of 0 is below the range of hex and fails the evaluation.
+q(H) :- H = hex(255, 0).
+q(H)?

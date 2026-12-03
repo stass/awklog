@@ -1,0 +1,4 @@
+% The width of hex is from 1 to 16; 17 fails the evaluation.
+p(17).
+q(H) :- p(W), H = hex(255, W).
+q(H)?

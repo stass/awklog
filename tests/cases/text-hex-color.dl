@@ -1,0 +1,6 @@
+% Two hex digits per channel spell a colour.
+color(red, 255, 0, 0).
+color(teal, 0, 128, 128).
+color(tan, 210, 180, 140).
+rgb(C, S) :- color(C, R, G, B), S = cat(hex(R, 2), hex(G, 2), hex(B, 2)).
+rgb(C, S)?

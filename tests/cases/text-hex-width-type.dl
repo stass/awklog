@@ -1,0 +1,4 @@
+% The width of hex is an integer; a symbol fails the evaluation.
+p(wide).
+q(H) :- p(W), H = hex(255, W).
+q(H)?
