@@ -1,0 +1,6 @@
+% is_symbol over an argument that can fail, here substr, can fail too, so
+% it runs among the literals that can fail, in source order: written after
+% S = symbol(T), it runs too late to keep "Blue" away.
+raw("blue"). raw("Blue").
+ok(S) :- raw(T), S = symbol(T), is_symbol(substr(T, 1, 10)) = 1.
+ok(S)?

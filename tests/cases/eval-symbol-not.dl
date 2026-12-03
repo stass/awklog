@@ -1,0 +1,4 @@
+% not is the keyword, so the string "not" spells no symbol.
+p("not").
+q(S) :- p(T), S = symbol(T).
+q(S)?

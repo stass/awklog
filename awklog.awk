@@ -195,6 +195,8 @@ function init(   code) {
 	FUNCTION_ARITY["min"] = 2
 	FUNCTION_ARITY["max"] = 2
 	FUNCTION_ARITY["hex"] = 2
+	FUNCTION_ARITY["symbol"] = 1
+	FUNCTION_ARITY["is_symbol"] = 1
 	# The widest field hex pads to: the 16 digits of a 64-bit word, which
 	# covers the 14 that INT_EXACT_MAX takes; cat builds a wider one.
 	HEX_WIDTH_MAX = 16
@@ -738,7 +740,25 @@ function lex_span(line, col, set,   n, c) {
 	return n
 }
 
-function lex_word_kind(w,   c) {
+function lex_word_kind(w,   kind) {
+	kind = word_kind(w)
+	if (kind == "")
+		lex_error(pk_ln, pk_col, "'" w "' is not a valid name: " \
+			"predicates and symbols begin with a lowercase letter, " \
+			"variables with an uppercase one")
+	return kind
+}
+
+# The token kind of the string w, or "" when no token is spelled that way.
+# The lexer and symbol() both ask it, so one rule says which strings spell a
+# symbol: the IDENTs.
+function word_kind(w,   c) {
+	# Tested apart because the awks disagree on index(s, "").
+	if (w == "")
+		return ""
+	# The lexer passes a whole WORDCH run; symbol() may pass any bytes.
+	if (lex_span(w, 1, WORDCH) != byte_count(w))
+		return ""
 	if (w == "not")
 		return "not"
 	if (w == "_")
@@ -748,8 +768,7 @@ function lex_word_kind(w,   c) {
 		return "VAR"
 	if (index(LOWER, c) > 0)
 		return "IDENT"
-	lex_error(pk_ln, pk_col, "'" w "' is not a valid name: predicates and " \
-		"symbols begin with a lowercase letter, variables with an uppercase one")
+	return ""
 }
 
 # String literals do not span lines; the escapes are \\ \" \n \t \r and no
@@ -1509,7 +1528,8 @@ function parse_atom_term(r, i, name, ln, col,   tln, tcol, k2) {
 # Its operands go to term positions 1 and 2 of the literal.  An operand that
 # is a single term is stored as that term (kinds 1 to 4), so a comparison of
 # lone terms is a test that cannot fail.  Any other
-# operand is kind 5, an expression, and makes the literal fallible.
+# operand is kind 5, an expression, and makes the literal fallible unless
+# it cannot fail either (operand_total()).
 function parse_comparison(r, i,   op) {
 	lex_peek()
 	rule_lit_line[r, i] = pk_ln
@@ -1524,10 +1544,22 @@ function parse_comparison(r, i,   op) {
 	rule_lit_pred[r, i] = 0
 	rule_lit_op[r, i] = op
 	rule_lit_arity[r, i] = 2
-	if (term_kind[r, i, 1] == 5 || term_kind[r, i, 2] == 5) {
+	if (!operand_total(r, i, 1) || !operand_total(r, i, 2)) {
 		lit_fallible[r, i] = 1
 		rule_fallible_n[r]++
 	}
+}
+
+# Whether operand k of comparison i cannot fail: a lone term, or is_symbol()
+# of one.  Such a guard then runs as soon as its term is bound, like any
+# other test that cannot fail, so is_symbol(T) = 1 protects a symbol(T)
+# wherever the two are written.  An argument that is itself an expression
+# may fail, and leaves the call fallible.
+function operand_total(r, i, k,   e) {
+	if (term_kind[r, i, k] != 5)
+		return 1
+	e = term_val[r, i, k]
+	return expr_n[e] == 2 && expr_op[e, 2] == "is_symbol"
 }
 
 # An expression is a postfix program over one value stack:
@@ -3627,7 +3659,8 @@ function source_tuple(source, p, k) {
 # (see plan_rule), or whether a run failed would depend on which partial
 # bindings the engine happened to reach it with.  Only expressions fail:
 # arithmetic, and text calls such as a substr position that is not an
-# integer or a result longer than the text limit; and aggregates.
+# integer or a result longer than the text limit; and aggregates.  An
+# is_symbol of a plain term is the one call that cannot (operand_total).
 function eval_compare(r, i,   op, a, b, order) {
 	a = operand_value(r, i, 1)
 	b = operand_value(r, i, 2)
@@ -3813,6 +3846,10 @@ function call_apply(e, j, op, stack, base, argc,   a, b) {
 		return text_index(a, b)
 	if (op == "hex")
 		return text_hex(e, j, a, b)
+	if (op == "symbol")
+		return text_symbol(e, j, a)
+	if (op == "is_symbol")
+		return value_encode("n", spells_symbol(a))
 	# min and max take the order comparisons use, so they apply to any
 	# two values: an integer is below every symbol, a symbol below every
 	# string.
@@ -3879,6 +3916,37 @@ function text_substr(e, j, v, start_v, count_v,   t, start, count, first,
 	if (last < first)
 		return value_encode("q", "")
 	return text_result(e, j, substr(t, first, last - first + 1))
+}
+
+# The symbol spelled by v, a symbol or a string that spells one.  A string
+# must be a word the lexer reads as a symbol, no longer than a word may be,
+# so that every symbol this yields could be written in a program and joins
+# the stated one of the same spelling.
+function text_symbol(e, j, v,   tag) {
+	if (spells_symbol(v))
+		return value_encode("s", value_text(v))
+	tag = substr(v, 1, 1)
+	if (tag != "q")
+		fail(e, j, "value of symbol is the " value_noun(v))
+	# A string over the text limit is not quoted back, so one bad value
+	# cannot make a diagnostic line that long.
+	if (byte_count(value_text(v)) > TEXT_LIMIT)
+		fail(e, j, "value of symbol is a string longer than " \
+			TEXT_LIMIT " bytes")
+	fail(e, j, "value of symbol is the " value_noun(v) \
+		", not the spelling of a symbol")
+}
+
+# 1 when symbol() accepts v, a symbol or a string that spells one, else 0,
+# so that a rule can test a computed name before it asks symbol() for it.
+function spells_symbol(v,   tag, t) {
+	tag = substr(v, 1, 1)
+	if (tag == "s")
+		return 1
+	if (tag != "q")
+		return 0
+	t = value_text(v)
+	return byte_count(t) <= TEXT_LIMIT && word_kind(t) == "IDENT"
 }
 
 # The first position of t's text in v's text: 1 for an empty t, 0 if absent.

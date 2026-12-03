@@ -1,0 +1,4 @@
+% A word that begins with a digit is no symbol.
+p("9lives").
+q(S) :- p(T), S = symbol(T).
+q(S)?

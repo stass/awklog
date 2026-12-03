@@ -1,0 +1,4 @@
+% A word that begins with an underscore is no symbol, nor is _ alone.
+p("_red").
+q(S) :- p(T), S = symbol(T).
+q(S)?

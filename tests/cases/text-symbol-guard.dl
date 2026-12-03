@@ -1,0 +1,9 @@
+% is_symbol of a plain term cannot fail, so it runs as soon as its term is
+% bound, before every literal that can fail: written after S = symbol(T), it
+% still keeps "Blue", "" and 7 away from symbol.  So does is_symbol(T) != 0.
+raw("blue"). raw("Blue"). raw(""). raw(red). raw(7).
+color(blue). color(red).
+ok(S) :- raw(T), S = symbol(T), color(S), is_symbol(T) = 1.
+ok(S)?
+also(S) :- raw(T), S = symbol(T), is_symbol(T) != 0.
+also(S)?

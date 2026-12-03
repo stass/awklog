@@ -1,0 +1,4 @@
+% An integer spells no symbol, since none begins with a digit.
+p(42).
+q(S) :- p(T), S = symbol(T).
+q(S)?

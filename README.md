@@ -243,6 +243,8 @@ a value: a string's bytes, a symbol's spelling, or an integer's digits.
 | `index(A, B)` | the integer position of the first B's text in A's text, `0` if absent, `1` if B's text is empty |
 | `min(A, B)`, `max(A, B)` | the lesser or greater of two values by the order comparisons use (see Semantics); either may be of any type |
 | `hex(V, W)` | the string of V's lowercase hexadecimal digits, padded with zeros on the left to at least W digits; V an integer from 0 to 2⁵³ − 1, W from 1 to 16 |
+| `symbol(V)` | the symbol V spells: V a symbol, which is its own value, or a string the lexer would read as a symbol |
+| `is_symbol(V)` | the integer `1` when `symbol(V)` accepts V, else `0` |
 
 ```prolog
 full(P, N) :- person(P, First, Last), N = cat(First, " ", Last).
@@ -258,6 +260,36 @@ A result of `cat`, `upper`, `lower`, `substr` or `hex` is always a string,
 never the symbol or integer its text spells: `cat(1, 2)` is `"12"`, not
 `12`.
 
+`symbol` is how a string becomes a symbol, so that a name read as text, or
+cut out of one, joins relations keyed by symbols and equals symbol
+constants. The string must be a word the lexer reads as a symbol: an ASCII
+lowercase letter, then ASCII letters, digits and underscores, other than
+the keyword `not` (`not_` and `nothing` are names). Any other value fails
+the run where the call is written: `value of symbol is the string "Start",
+not the spelling of a symbol`, `value of symbol is the integer 42`.
+`is_symbol` asks the same question and never fails, so a rule can test a
+name before it converts it, or list the inputs that spell none. Here names
+come out of `"{kind:name}"` placeholders, and the kind must be one of a
+declared vocabulary (see Declarations below):
+
+```prolog
+#decl kind(name: symbol).
+#decl field(kind: kind, name: symbol).
+kind(user). kind(date).
+part(P, K, N) :- placeholder(P), C = index(P, ":"),
+    K = substr(P, 2, C - 2), N = substr(P, C + 1, length(P) - C - 1).
+field(KS, NS) :- part(_, K, N), is_symbol(K) = 1, is_symbol(N) = 1,
+    KS = symbol(K), NS = symbol(N), kind(KS).
+malformed(P) :- part(P, K, _), is_symbol(K) = 0.
+malformed(P) :- part(P, _, N), is_symbol(N) = 0.
+```
+
+`placeholder("{date:start}")` gives `field(date, start)`, and
+`placeholder("{date:Start}")` and `placeholder("{user}")` are reported by
+`malformed` instead of stopping the run. A comparison of `is_symbol` over a
+plain term with a term cannot fail, so it runs before `symbol` wherever it
+is written (see [Semantics](#semantics)).
+
 `length`, `substr` and `index` count **bytes, not characters**. In UTF-8,
 `"é"` is two bytes, so `length("café")` is `5`, `index("café", "é")` is `4`,
 and `substr("café", 1, 4)` keeps only the first byte of the `é`, a string
@@ -269,7 +301,8 @@ where the call is written, as an arithmetic failure does:
 from 0 to 2⁵³ − 1 and its width one from 1 to 16, or the call fails the
 same way: `value of hex is -1, not from 0 to 9007199254740991`, `width of
 hex is 17, not from 1 to 16`. A value with more digits than the width keeps
-them all, so `hex(4096, 1)` is `"1000"`. Every other argument may be any value, so no other call
+them all, so `hex(4096, 1)` is `"1000"`. `symbol` fails as described
+above. Every other argument may be any value, so no other call
 fails, except one whose result would be longer than 65,536 bytes: `string
 longer than 65536 bytes`. Calls nest like parentheses, toward the same depth
 limit (see [Limits](#limits)), and a `_` cannot be an argument. Calling a
@@ -400,8 +433,9 @@ still draws the undefined-predicate warning.
 integer in an interval column must lie within the interval. A fact that breaks this stops the run
 at that fact, before evaluation; a row a rule derives stops it at the rule,
 like a failed evaluation. This holds for any value a head stores: an
-arithmetic result is an integer, a text function's result is a string even
-when it spells a symbol or a number, and an aggregate's result is an integer
+arithmetic result is an integer, a text function's result has the type the
+table above gives it, so `cat`'s is a string even when it spells a symbol
+or a number and `symbol`'s is a symbol, and an aggregate's result is an integer
 from `count` and `sum`, a string from `join`, and the folded value from
 `min` and `max`. The message names the row and the column:
 
@@ -539,8 +573,8 @@ rules in a file, and of literals in a body, does not change the result.
   range, and on a zero divisor. A text function fails only as described
   under [The language](#the-language): `substr` on a position or length
   that is no such integer, `hex` on a value or width outside its range,
-  and `cat`, `upper`, `lower` or `substr` on a result longer than 65,536
-  bytes. An aggregate fails when `sum` meets a value that is no such
+  `symbol` on a value that spells no symbol, and `cat`, `upper`, `lower`
+  or `substr` on a result longer than 65,536 bytes. An aggregate fails when `sum` meets a value that is no such
   integer or reaches a total beyond that range (its partial sums may pass
   it, in whatever order the rows come), and when `join` would build a
   string longer than 65,536 bytes; it is reported at the aggregate's
@@ -550,11 +584,15 @@ rules in a file, and of literals in a body, does not change the result.
   may. The first failure stops the run,
   reported at the operator or call that failed (see
   [Diagnostics](#diagnostics-and-exit-status)). A comparison without an
-  operator or a call never fails, and it runs as soon as its variables are
-  bound, before every comparison with one, wherever it is written: so in
+  operator or a call never fails, and neither does one whose only call is
+  `is_symbol` of a plain term; each runs as soon as its variables are
+  bound, before every comparison that can fail, wherever it is written: so in
   `ratio(N, D), N / D > 3, D != 0` the guard `D != 0` keeps the zero
-  divisor away from the division. Comparisons with an operator or a call
-  run last, and so do aggregates, which may fail too: each
+  divisor away from the division, and in `raw(T), S = symbol(T),
+  is_symbol(T) = 1` the guard keeps a bad name away from `symbol`. An
+  `is_symbol` over an argument that can fail, such as
+  `is_symbol(substr(T, 2, 5))`, can fail too and runs among the others.
+  Comparisons that can fail run last, and so do aggregates: each
   time, the first one written whose inputs are bound runs next, so one of
   them guards another only when it runs first. A guard over a variable an assignment computes runs as
   soon as that assignment has, so in `r(N, M), Q = N / D, D != 0, D = M - 1`
@@ -887,7 +925,9 @@ than 65536 bytes`, an evaluation failure at the call. `cat` adds up its
 parts' lengths before it joins them. A name (a predicate, symbol, variable
 or label) holds at most 65,536 bytes too, a syntax error at the name (`word
 longer than 65536 bytes`). A string literal has no such cap, so a fact may
-carry a long text, and `length` reads it whole.
+carry a long text, and `length` reads it whole; `symbol` refuses one longer
+than a name, since no program could spell its symbol (`value of symbol is a
+string longer than 65536 bytes`), and `is_symbol` gives it `0`.
 
 Every table that grows with the data is charged one **cell** per entry:
 stored tuples, negation projections, the results of aggregates and the

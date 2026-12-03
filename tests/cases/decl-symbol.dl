@@ -1,0 +1,25 @@
+% Names parsed out of "{kind:name}" placeholders in text become symbols:
+% the kind is checked against a declared vocabulary, kind/1, and stored in
+% a column typed by that domain, and the name in a column typed symbol,
+% where it equals a stated row.  A placeholder whose parts spell no symbol
+% is reported with is_symbol = 0 instead of failing the run.
+#decl kind(name: symbol).
+#decl field(kind: kind, name: symbol).
+kind(user). kind(date).
+field(user, id).
+placeholder("{user:first_name}").
+placeholder("{date:start}").
+placeholder("{date:Start}").
+placeholder("{color:red}").
+placeholder("{user}").
+part(P, K, N) :- placeholder(P), C = index(P, ":"),
+    K = substr(P, 2, C - 2), N = substr(P, C + 1, length(P) - C - 1).
+field(KS, NS) :- part(_, K, N), is_symbol(K) = 1, is_symbol(N) = 1,
+    KS = symbol(K), NS = symbol(N), kind(KS).
+field(K, N)?
+malformed(P) :- part(P, K, _), is_symbol(K) = 0.
+malformed(P) :- part(P, _, N), is_symbol(N) = 0.
+malformed(P)?
+unknown(K) :- part(_, T, N), is_symbol(T) = 1, is_symbol(N) = 1,
+    K = symbol(T), not kind(K).
+unknown(K)?

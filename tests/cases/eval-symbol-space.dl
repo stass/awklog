@@ -1,0 +1,4 @@
+% A symbol is one word: a space or a hyphen ends it.
+p("red green").
+q(S) :- p(T), S = symbol(T).
+q(S)?

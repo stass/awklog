@@ -1,0 +1,15 @@
+% symbol(V) gives the symbol a string spells; a symbol is its own value.
+% The result joins a stated relation and equals the symbol constant, not the
+% string of the same text.  not_ and nothing are names; not alone is the
+% keyword and spells no symbol.
+word("a"). word("not_"). word("nothing"). word("x_1"). word("aB9").
+word(red).
+color(red). color(nothing).
+spelled(S) :- word(W), S = symbol(W).
+spelled(S)?
+known(S) :- spelled(S), color(S).
+known(S)?
+same(S) :- spelled(S), S = red.
+same(S)?
+text(S) :- spelled(S), S = "red".
+text(S)?

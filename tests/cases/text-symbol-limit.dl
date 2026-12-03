@@ -1,0 +1,8 @@
+% A word may be as long as a computed string, 65536 bytes, so a string of
+% that length that spells a symbol gives one.  Doubling from 2 bytes stops
+% there, as the next doubling is not asked for.
+s("ab").
+s(Y) :- s(X), length(X) < 65536, Y = cat(X, X).
+big(K, B) :- s(X), length(X) = 65536, B = is_symbol(X), S = symbol(X),
+    K = length(S).
+big(K, B)?

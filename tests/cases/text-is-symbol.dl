@@ -1,0 +1,7 @@
+% is_symbol(V) is 1 when symbol(V) would accept V and 0 for any other value;
+% it never fails.
+v("a"). v("not_"). v("nothing"). v(red).
+v(""). v("not"). v("Red"). v("9a"). v("_a"). v("_"). v("a b"). v("a-b").
+v("café"). v("été"). v("a\n"). v(7). v(-1).
+answer(V, B) :- v(V), B = is_symbol(V).
+answer(V, B)?

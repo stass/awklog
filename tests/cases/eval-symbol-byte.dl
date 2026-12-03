@@ -1,0 +1,4 @@
+% A symbol is ASCII: a string with a byte past 0x7f spells none.
+p("café").
+q(S) :- p(T), S = symbol(T).
+q(S)?

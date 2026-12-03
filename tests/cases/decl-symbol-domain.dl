@@ -1,0 +1,8 @@
+% A symbol that symbol() computes is checked against a domain like any
+% other value: color is not a declared kind, so storing it stops the run.
+#decl kind(name: symbol).
+#decl field(kind: kind, name: symbol).
+kind(user).
+part("color", "red").
+field(KS, NS) :- part(K, N), KS = symbol(K), NS = symbol(N).
+field(K, N)?

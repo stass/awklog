@@ -1,0 +1,4 @@
+% A word that begins with an uppercase letter is a variable, not a symbol.
+p("Red").
+q(S) :- p(T), S = symbol(T).
+q(S)?

@@ -1,0 +1,1 @@
+decl-symbol-domain.dl:4:1: error: field(color, red): color is not a value of kind (column kind)

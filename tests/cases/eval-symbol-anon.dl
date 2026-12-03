@@ -1,0 +1,4 @@
+% _ alone is the anonymous variable, not a symbol.
+p("_").
+q(S) :- p(T), S = symbol(T).
+q(S)?

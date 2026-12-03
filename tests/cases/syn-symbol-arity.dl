@@ -1,0 +1,3 @@
+% symbol takes one argument.
+q(S) :- S = symbol("a", "b").
+q(S)?

@@ -1,0 +1,4 @@
+% The empty string spells no symbol.
+p("").
+q(S) :- p(T), S = symbol(T).
+q(S)?

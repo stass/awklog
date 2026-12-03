@@ -1,0 +1,1 @@
+eval-symbol-byte.dl:3:19: error: value of symbol is the string "caf\xc3\xa9", not the spelling of a symbol
