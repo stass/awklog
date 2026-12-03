@@ -125,7 +125,7 @@ awklog: unreachable/2: 20 tuple(s), stratum 1
 The `used` line gives what the run used of each budget of [Limits](#limits),
 with the limit after `of`: cells and their bytes of strings, both bounded by
 `-L`, and steps, bounded by `-S`. They are counted to the end of the run,
-output included, and nothing is refunded, so each is the run's peak: the run
+output included. They are cumulative charges, not peak live memory: the run
 passes with `-S` set to its steps and `-L` set to the larger of its cells and
 its bytes divided by 256, rounded up, and fails with less (a limit is at
 least 1, since 0 means none). Steps depend on the engine (`-D`) and on `-I`;
@@ -460,8 +460,8 @@ employee(name: symbol, manager: employee).` A declaration whose name the program
 only at another arity is an error, since it would check nothing (`priority
 is declared with 2 column(s), but the program uses priority/3`). A
 declaration whose name nothing uses is no error, and a declaration defines
-nothing: a declared relation that no fact or rule defines but a body reads
-still draws the undefined-predicate warning.
+nothing: a declared relation that no fact or rule defines is empty, and
+reading it draws no undefined-predicate warning.
 
 **`-T`** makes the declarations complete for every value a program states:
 each relation that at least one fact states must be declared, whether or
@@ -581,7 +581,11 @@ export. `-v` counts declarations and
 
 Evaluation is bottom-up. Every rule is applied until no new row can be
 derived, and then the queries read the finished relations. The order of
-rules in a file, and of literals in a body, does not change the result.
+rules in a file, and of literals in a body, does not change the rows of a
+run that succeeds. Whether a run fails can depend on where a literal that can
+fail sits relative to a guard: `r(0). r(1). r(X), Q = 1 / X, length(X) > 1?`
+stops with a division by zero, and `r(X), length(X) > 1, Q = 1 / X?` does not.
+The guard rules under Semantics below give the exact order.
 
 - **Relations are sets.** A fact stated twice, or a row derived twice, is one
   row. A query prints each distinct row once.
@@ -913,8 +917,10 @@ or change the exit status. The warnings are:
 
 **`-W`** treats warnings as errors. Each is reported with `error:` in place
 of `warning:` and the same text, and, like any error, the first one stops the
-run with status 1, before anything is evaluated or printed. Stopping at the
-first matches the rest of awklog: fix it and run again. A program that
+run with status 1, always before any output is written. Most warnings come
+before evaluation; a few arise only after part of the program has been
+evaluated. Stopping at the first matches the rest of awklog: fix it and run
+again. A program that
 draws no warning runs under `-W` exactly as without it, so
 `awklog -c -W rules.dl` is a check that fails on anything doubtful:
 
