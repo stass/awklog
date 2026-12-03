@@ -103,7 +103,7 @@ function init(   code) {
 	# harness sets it to have every relation printed after evaluation, so
 	# that the two engines are compared over the whole model and not only
 	# over what the queries happen to ask.
-	# It also suppresses the queries' own rows -- see query_print() -- so
+	# It also suppresses the queries' own rows -- see row_print() -- so
 	# that what reaches stdout is the model and nothing else.
 	opt_dump = opt_flag(awklog_dump, "dump")
 
@@ -1933,28 +1933,21 @@ function run_queries(   q) {
 		# A blank line between blocks, so several results stay
 		# distinguishable.
 		if (q > 1)
-			query_print("")
+			row_print("")
 		query_run(query_rule[q])
 	}
 }
 
-# Everything a query prints goes through one of these two, because -n and a
-# dump run have to suppress the lot.  Rows come out in the order the
-# evaluator reached them, which is unspecified and which the two engines
-# genuinely differ on -- so letting them into a dump would make two
-# engines that agree on the whole model look as though they disagreed.
+# Everything a query prints, each row and the blank line between blocks,
+# goes through row_print(), because -n and a dump run have to suppress the
+# lot.  Rows come out in the order the evaluator reached them, which is
+# unspecified and which the two engines genuinely differ on -- so letting
+# them into a dump would make two engines that agree on the whole model
+# look as though they disagreed.
 # The queries still run under AWKLOG_DUMP, so that a dump run takes the same
 # path as the run it stands for: the constraints before them still decide
 # its exit status, and the queries, printing nothing, cannot change it or a
 # relation.
-#
-# query_print() is for the blank line between blocks, row_print() for the
-# rows themselves.
-function query_print(line) {
-	if (!opt_dump && !opt_quiet)
-		print line
-}
-
 function row_print(line) {
 	if (!opt_dump && !opt_quiet)
 		print line
