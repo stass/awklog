@@ -1,4 +1,4 @@
-% One bound argument is not enough: every argument under not must be bound.
+% One bound argument is not enough: every named argument under not must be bound.
 bar(b).
 baz(b, c).
 foo(X) :- bar(X), not baz(X, Y).

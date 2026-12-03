@@ -22,7 +22,7 @@
 #	  seeding deltas with whole relations exists for;
 #	- a head, negated literals and comparisons drawn only from variables
 #	  some positive literal binds, or from constants, so every rule is
-#	  safe;
+#	  safe; a negated literal may also hold _, which needs no binding;
 #	- body literals in shuffled order, so a negation or a comparison is
 #	  often written before the literal that binds it;
 #	- ordering comparisons only in programs whose every constant is a
@@ -173,6 +173,14 @@ function same_level(lv,   p, c, cand) {
 	return c ? cand[1 + rnd(c)] : 0
 }
 
+# An argument of a negated literal: sometimes _, so the negation asks only
+# about the other positions, else a bound term.
+function negated_term() {
+	if (rnd(4) == 0)
+		return "_"
+	return bound_term()
+}
+
 # A bound variable if there is one and the dice agree, else a constant.
 function bound_term() {
 	if (nbound > 0 && rnd(5) != 0)
@@ -221,7 +229,7 @@ function emit_rule(h, base_case,   lv, npos, nneg, ncmp, i, k, p, args, t,
 		pread[p] = 1
 		args = ""
 		for (k = 1; k <= parity[p]; k++)
-			args = args (k > 1 ? ", " : "") bound_term()
+			args = args (k > 1 ? ", " : "") negated_term()
 		lit[++nlit] = "not " atom(p, args)
 		stat_negations++
 	}

@@ -191,9 +191,10 @@ rules in a file, and of literals in a body, does not change the result.
 - **Recursion** may be direct or mutual, and cyclic data is fine: evaluation
   stops when a round derives nothing new.
 - **Safety.** Every variable in a rule's head, in a negated literal, or in a
-  comparison must also appear in a positive literal of the same body. The
-  same holds for the variables of a query or a constraint. `=` does not bind
-  a variable in this version; it only compares two values that are already
+  comparison must also appear in a positive literal of the same body; a `_`
+  in a negated literal is the one exception (see Existential negation below).
+  The same holds for the variables of a query or a constraint. `=` does not
+  bind a variable in this version; it only compares two values that are already
   known. Anything else is rejected before evaluation, with the location of
   the offending literal.
 - **Stratified negation.** `not p(X)` is true when that row is absent from
@@ -201,6 +202,11 @@ rules in a file, and of literals in a body, does not change the result.
   it runs. A program in which a predicate depends on itself through a
   negation (`a(X) :- b(X), not c(X).  c(X) :- b(X), not a(X).`) has no such
   arrangement and is rejected.
+- **Existential negation.** A `_` in a negated literal matches every value:
+  `not edge(X, _)` is true when no row of `edge` has `X` in its first
+  column, whatever the second holds, and `not edge(_, _)` is true when
+  `edge` is empty. The `_` needs no positive literal to bind it; every named
+  variable still does.
 - **Values are typed.** `=` and `!=` compare type and value together, so the
   symbol `foo`, the string `"foo"` and the integer `42` are all different
   from each other and from the string `"42"`. `<`, `<=`, `>` and `>=` compare
@@ -448,10 +454,10 @@ with the file and line number each came from. All the real work happens in
 2. **Load facts** into the tuple store (below).
 3. **Check safety.** For each rule, collect every variable that some positive
    literal binds, then insist that every variable in the head, in a negation
-   and in a comparison is among them. This ignores the order the body is
-   written in, because evaluation reorders it anyway. The same stage warns
-   about a predicate that is read but never defined, and one that is derived
-   but never read.
+   (a `_` there aside) and in a comparison is among them. This ignores the
+   order the body is written in, because evaluation reorders it anyway. The
+   same stage warns about a predicate that is read but never defined, and
+   one that is derived but never read.
 4. **Stratify.** Build the predicate dependency graph (an edge from each rule
    head to each body predicate, marked positive or negative) and take its
    transitive closure. A negative edge whose target leads back to its source
@@ -486,12 +492,17 @@ shared set of variable bindings. Each level scans the relation for its
 literal, binds what it can, recurses into the next literal, then undoes its
 own bindings. Nothing is materialised between literals, and the recursion is
 only as deep as the body is long. A negation is a single key lookup, because
-safety guarantees all its arguments are bound. A comparison is a test on the
-current bindings. There are no indexes. Instead, before each run of a rule,
-the body is reordered: filters go first as soon as their variables are bound,
-then the positive literal with the most bound arguments, then the smallest
-relation, then the earliest in the source. The tie-breaks make the order
-deterministic.
+safety guarantees all its arguments but `_` are bound. With a `_`, the key is
+the values at the other positions, looked up in the relation's projection
+onto those positions: its rows reduced to them, as a set, built by one scan
+the first time a negation needs it and kept for the run, which is sound
+because a negated relation is complete. `-v` counts the projections built.
+A comparison is a test on the current bindings. A positive literal scans
+its whole relation: there are no indexes for joins. Instead, before each run
+of a rule, the body is reordered: filters go first as soon as their
+variables are bound, then the positive literal with the most bound
+arguments, then the smallest relation, then the earliest in the source. The
+tie-breaks make the order deterministic.
 
 **Semi-naive evaluation.** Within a stratum, every rule first runs once over
 the full relations. After that, any missing derivation must use a row that

@@ -1,0 +1,17 @@
+% not p(_) asks whether p has any row at all: an anonymous variable under
+% not matches every value, so it needs no positive literal to bind it.
+q(1).
+q(2).
+r(1).
+
+% s is derived, and empty; it is complete before any rule negates it.
+s(X, Y) :- r(X), r(Y), X != Y.
+
+no_r(X) :- q(X), not r(_).
+no_s(X) :- q(X), not s(_, _).
+
+no_r(X)?
+no_s(X)?
+
+% A query reads the projection too.
+q(X), not s(_, _)?

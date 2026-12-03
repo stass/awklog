@@ -1,0 +1,1 @@
+check-unsafe-comparison-anon.dl:4:15: error: unsafe rule: variable '_' in comparison '!=' is not bound by a positive body literal

@@ -1,0 +1,4 @@
+% Only a negated atom may leave a _ unbound: a comparison reads both its
+% operands, and a _ there is a variable nothing binds.
+q(1).
+p(X) :- q(X), X != _.

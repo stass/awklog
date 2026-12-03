@@ -119,6 +119,7 @@ function init() {
 	stat_derived_facts = 0
 	stat_rule_runs = 0
 	stat_tuple_scans = 0
+	stat_projections = 0
 	stat_iterations = 0
 	max_stratum = 0
 	join_stop = 0
@@ -759,7 +760,8 @@ function parse_literal(r, i,   k, name, ln, col) {
 }
 
 # atom := IDENT [ "(" [term ("," term)*] ")" ]   -- the name is already read.
-function parse_atom(r, i, name, ln, col,   argc) {
+# The caller has set rule_lit_kind, which the mask depends on.
+function parse_atom(r, i, name, ln, col,   argc, k, mask) {
 	argc = 0
 	if (lex_peek() == "(") {
 		lex_next()
@@ -782,6 +784,17 @@ function parse_atom(r, i, name, ln, col,   argc) {
 	rule_lit_arity[r, i] = argc
 	rule_lit_line[r, i] = ln
 	rule_lit_col[r, i] = col
+	# A negation holding a _ gets a mask: one character per position, 1
+	# for a position it matches and 0 for its _ (term_wild), fixed here so
+	# that no binding recomputes it.  Every other atom, facts included,
+	# gets none, and a negation without one is a plain row lookup.
+	if (!((r, i) in rule_lit_kind) || rule_lit_kind[r, i] != 2)
+		return
+	mask = ""
+	for (k = 1; k <= argc; k++)
+		mask = mask (term_wild(r, i, k) ? "0" : "1")
+	if (index(mask, "0"))
+		rule_lit_mask[r, i] = mask
 }
 
 # comparison := term comparator term   -- the left operand is in pt_kind/pt_val.
@@ -923,9 +936,9 @@ function check_rule_safety(r,   bound, i, k, kind) {
 	}
 	for (i = 1; i <= rule_body_n[r]; i++) {
 		kind = rule_lit_kind[r, i]
-		# Negation is membership on a ground tuple, so every argument
-		# must already be bound; = is a filter and not a binder, so it
-		# needs no special case.
+		# Negation is membership of the values at its bound positions,
+		# so every argument but a _ must already be bound; = is a
+		# filter and not a binder, so it needs no special case.
 		if (kind == 2)
 			check_bound_terms(r, i, bound,
 				"'not " predicate_label(rule_lit_pred[r, i]) "'")
@@ -940,7 +953,7 @@ function check_rule_safety(r,   bound, i, k, kind) {
 
 function check_bound_terms(r, i, bound, what,   k, s) {
 	for (k = 1; k <= rule_lit_arity[r, i]; k++) {
-		if (term_kind[r, i, k] != 1)
+		if (term_kind[r, i, k] != 1 || term_wild(r, i, k))
 			continue
 		s = term_val[r, i, k]
 		if (s in bound)
@@ -949,6 +962,17 @@ function check_bound_terms(r, i, bound, what,   k, s) {
 			"error: unsafe " rule_noun(r) ": variable '" var_display(r, s) \
 			"' in " what " is not bound by a positive body literal")
 	}
+}
+
+# The _ of a negated atom.  The atom asks whether any row matches its other
+# positions, so this one matches every value, binds nothing and is never
+# read.  The safety check, the planner and the mask the negation test reads
+# (parse_atom) all ask this one function, so they cannot disagree on which
+# arguments a negation needs.
+# Elsewhere a _ is an ordinary slot that no other argument names.
+function term_wild(r, i, k) {
+	return rule_lit_kind[r, i] == 2 && term_kind[r, i, k] == 1 &&
+		rule_var_name[r, term_val[r, i, k]] == ""
 }
 
 # Range restriction: every head variable is bound by the body.  A query's
@@ -1358,9 +1382,10 @@ function plan_rule(r, d,   n, np, i, best, best_bound, best_size, nb, size) {
 		plan_mark(r, d)
 	}
 	while (np < n) {
-		# A comparison or negation whose variables are all bound binds
-		# nothing further and can only cut the search, so it is worth
-		# more than any remaining relation scan.
+		# A comparison or negation whose variables are all bound (a
+		# negation's _ needs no binding) binds nothing further and can
+		# only cut the search, so it is worth more than any remaining
+		# relation scan.
 		best = 0
 		for (i = 1; i <= n; i++)
 			if (!(i in plan_done) && rule_lit_kind[r, i] != 1 &&
@@ -1419,7 +1444,8 @@ function plan_mark(r, i,   k) {
 
 function plan_ready(r, i,   k) {
 	for (k = 1; k <= rule_lit_arity[r, i]; k++)
-		if (term_kind[r, i, k] == 1 && !(term_val[r, i, k] in plan_bound))
+		if (term_kind[r, i, k] == 1 && !term_wild(r, i, k) &&
+		    !(term_val[r, i, k] in plan_bound))
 			return 0
 	return 1
 }
@@ -1517,13 +1543,58 @@ function unbind(pos,   j) {
 	bound_n[pos] = 0
 }
 
-# Every argument is bound -- the safety check guarantees it -- so negation is
-# one membership test on the candidate key and never scans a relation.
-function eval_negation(r, i,   k, n, argv) {
+# Every argument but a _ is bound -- the safety check guarantees it -- so a
+# negation never scans a relation per binding.  Without a _ it is one lookup
+# of the candidate row; with one, a lookup of the bound positions' values in
+# the projection of the relation onto those positions.  A _ has no value, so
+# argv stays without an entry at its position.
+function eval_negation(r, i,   p, n, k, mask, argv) {
+	p = rule_lit_pred[r, i]
 	n = rule_lit_arity[r, i]
+	if (!((r, i) in rule_lit_mask)) {
+		for (k = 1; k <= n; k++)
+			argv[k] = lit_value(r, i, k)
+		return !(tuple_key(p, n, argv) in tuple_exists)
+	}
+	mask = rule_lit_mask[r, i]
 	for (k = 1; k <= n; k++)
-		argv[k] = lit_value(r, i, k)
-	return !(tuple_key(rule_lit_pred[r, i], n, argv) in tuple_exists)
+		if (substr(mask, k, 1) == "1")
+			argv[k] = lit_value(r, i, k)
+	if (!((p, mask) in proj_built))
+		projection_build(p, mask)
+	return !((p, mask, projection_key(p, mask, argv)) in proj)
+}
+
+# The projection of p onto the positions mask marks: the set of its rows
+# reduced to those positions.  A negated relation is complete before anything
+# that negates it runs -- a rule of a higher stratum, or a query or
+# constraint after the last -- so the projection built at the first lookup
+# stays exact for the rest of the run.
+function projection_build(p, mask,   j, t, k, row) {
+	proj_built[p, mask] = 1
+	stat_projections++
+	for (j = 1; j <= pred_tuple_count[p]; j++) {
+		t = pred_tuple[p, j]
+		for (k = 1; k <= pred_arity[p]; k++)
+			row[k] = tuple_arg[t, k]
+		proj[p, mask, projection_key(p, mask, row)] = 1
+	}
+}
+
+# The values of argv at the positions of p that mask marks, in position
+# order, joined with SUBSEP.  An encoded value holds no SUBSEP, and a mask
+# fixes how many values there are, so two different selections never share a
+# key.
+function projection_key(p, mask, argv,   key, sep, k) {
+	key = ""
+	sep = ""
+	for (k = 1; k <= pred_arity[p]; k++) {
+		if (substr(mask, k, 1) != "1")
+			continue
+		key = key sep argv[k]
+		sep = SUBSEP
+	}
+	return key
 }
 
 # = and != compare encoded values, so foo, "foo" and 42 are three distinct
@@ -2072,6 +2143,8 @@ function print_stats(   p) {
 		note(stat_derived_facts " derived fact(s) in " stat_iterations \
 			" iteration(s), " stat_rule_runs " rule run(s), " \
 			stat_tuple_scans " tuple scan(s)")
+	if (stat_projections > 0)
+		note(stat_projections " projection(s) built")
 	# Relation sizes and strata are per predicate and grow with the program,
 	# so they are held back until -v -v.  Predicates come out in order of
 	# first appearance, which is stable for a given source.  The tuple count

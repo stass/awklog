@@ -1,0 +1,42 @@
+% not p(X, _) holds when no row of p matches the bound positions, whatever
+% the _ positions hold.  A constant is a bound position too, and a variable
+% written twice must match the same value in both positions.
+node(a).
+node(b).
+node(c).
+node(d).
+edge(a, b).
+edge(b, c).
+edge(c, c).
+label(a, red, 1).
+label(b, red, 2).
+label(b, blue, 3).
+link(a, a, 1).
+link(b, c, 2).
+
+sink(X) :- node(X), not edge(X, _).
+source(X) :- node(X), not edge(_, X).
+% The same projection again, and a negation written before its binder.
+late_sink(X) :- not edge(X, _), node(X), X != a.
+no_red(X) :- node(X), not label(X, red, _).
+no_self(X) :- node(X), not link(X, X, _).
+
+% reach is recursive and complete before the stratum that negates it.
+reach(X, Y) :- edge(X, Y).
+reach(X, Z) :- reach(X, Y), edge(Y, Z).
+isolated(X) :- node(X), not reach(X, _), not reach(_, X).
+
+sink(X)?
+source(X)?
+late_sink(X)?
+no_red(X)?
+no_self(X)?
+isolated(X)?
+
+% absent/2 has no rows at all, so no binding matches it.
+not_absent(X) :- node(X), not absent(X, _).
+not_absent(X)?
+
+% A constraint negates through a projection too; d is the only node with
+% no edge, so this one holds no row.
+:- node(X), not edge(X, _), not edge(_, X), X != d.
