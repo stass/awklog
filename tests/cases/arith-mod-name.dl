@@ -1,0 +1,7 @@
+% mod is an operator only after an operand, so it is still a predicate name
+% and a symbol everywhere else.
+mod(mod).
+mod(7).
+odd(X) :- mod(X), X != mod, X mod 2 = 1.
+odd(X)?
+mod(X), X = mod?

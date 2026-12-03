@@ -1,0 +1,6 @@
+% Standard output is all or nothing: the first query has rows, but the
+% second fails, so the run writes no row at all.
+n(1).
+n(foo).
+n(X)?
+n(X), X + 1 > 0?

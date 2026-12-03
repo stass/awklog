@@ -1,0 +1,5 @@
+% An integer constant beyond 2^53 - 1 is refused as an operand; as a lone
+% term it is still a value to compare against.
+n(1).
+p(X) :- n(X), X < 9007199254740992, X * 9007199254740992 > 1.
+p(X)?

@@ -1,0 +1,5 @@
+% A failure is located at the operator that failed, not at the start of
+% its comparison: here the division on the right, whose divisor is 0.
+pair(3, 0).
+small(X, Y) :- pair(X, Y), X + 1 > 10 / Y.
+small(X, Y)?

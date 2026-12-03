@@ -1,0 +1,1 @@
+syn-expr-string.dl:3:16: error: string "x y" cannot be an operand of '-'

@@ -1,0 +1,6 @@
+% A ground query stops at its first row, but not when arithmetic in it can
+% fail: the rows met before the first match depend on the engine, and so
+% would whether the run fails.  Here r(1) matches and r(0) still fails.
+r(1).
+r(0).
+r(X), 1 / X = 1?

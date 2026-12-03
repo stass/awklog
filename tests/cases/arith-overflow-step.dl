@@ -1,0 +1,5 @@
+% A step in the middle of an expression overflows even when the final value
+% would be back in range.
+m(4503599627370496).
+half(M) :- m(M), M * 2 / 2 = M.
+half(M)?

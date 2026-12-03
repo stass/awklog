@@ -1,0 +1,4 @@
+% Facts, heads and the arguments of atoms hold terms only.
+n(1).
+p(X) :- n(X + 1).
+p(X)?

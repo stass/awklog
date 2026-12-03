@@ -1,0 +1,6 @@
+% A string from the data fails an arithmetic literal like a symbol does,
+% and the message names its type.
+label(c, "x y").
+label(d, 2).
+small(P) :- label(P, N), 1 + N < 3.
+small(P)?

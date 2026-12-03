@@ -1,0 +1,5 @@
+% A line break between a sign and its digits is refused in an atom, so a
+% sign is always seen on the line of the digits it negates.
+n(-
+42).
+n(X)?

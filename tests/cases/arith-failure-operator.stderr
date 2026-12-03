@@ -1,0 +1,1 @@
+arith-failure-operator.dl:4:39: error: division by zero: 10 / 0

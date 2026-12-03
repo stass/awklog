@@ -1,0 +1,6 @@
+% A constraint with arithmetic that never fails reports its violations like
+% any other, and the dump is still compared across the engines.
+slot(1, 30).
+slot(2, 45).
+slot(3, 60).
+:- slot(N, M), M mod 30 != 0.

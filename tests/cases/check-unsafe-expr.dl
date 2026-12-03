@@ -1,0 +1,4 @@
+% A variable inside an expression needs binding like any other.
+n(1).
+p(X) :- n(X), X + Y * 2 > 1.
+p(X)?

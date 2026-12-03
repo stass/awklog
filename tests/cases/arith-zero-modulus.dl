@@ -1,0 +1,5 @@
+% mod fails on a zero divisor like / does.
+ratio(10, 0).
+ratio(10, 3).
+odd(N, D) :- ratio(N, D), N mod D = 1.
+odd(N, D)?

@@ -1,0 +1,6 @@
+% The fallible literals of a body run in the order they are written, so a
+% binding that fails the first never reaches the second: here the division
+% fails, not the sum with a symbol in it.
+weight(b, 0).
+light(X) :- weight(X, W), 10 / W > 1, X + W > 0.
+light(X)?

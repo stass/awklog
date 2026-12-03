@@ -1,0 +1,1 @@
+arith-overflow-step.dl:4:20: error: integer overflow: 4503599627370496 * 2

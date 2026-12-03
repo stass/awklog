@@ -44,7 +44,9 @@
 #	NAME.alt.status	present when a second outcome is also correct, with
 #			NAME.alt.out, .alt.err and .alt.stderr as above: for
 #			a result that rests on the awk itself, such as
-#			whether it compares bytewise under a given locale
+#			whether it compares bytewise under a given locale,
+#			or on the engine, such as which of two evaluation
+#			failures a run meets first
 #
 # Every case runs under -D semi and -D naive, under every awk found, and both
 # engines must produce NAME.out; so must -D semi -I, which turns the join
@@ -52,7 +54,9 @@
 # with AWKLOG_DUMP=1, which prints every relation, under -D semi, -D naive and
 # -D semi -I, and the three dumps must be byte-identical: that compares the
 # whole model, not only the rows the case's queries happen to ask for, and
-# checks every indexed lookup against a plain scan.
+# checks every indexed lookup against a plain scan.  A run that dies prints no
+# dump, and the three need only agree on its exit status, each with empty
+# stdout and a diagnostic.
 #
 # A case NAME.dl may be a symlink into examples/, so that every command an
 # example documents is pinned by a case and the two cannot drift apart.
@@ -346,11 +350,13 @@ counters_out() {
 # an engine with itself would prove nothing.
 #
 # The exit statuses must agree too, and a case that exits 0 must dump
-# something.  A case that dies does so under both engines and leaves two empty
+# something.  A case that dies does so under every engine and leaves empty
 # dumps, which diff calls an agreement -- true, but it is an agreement about
 # nothing, and without this guard a case that started failing for an unrelated
-# reason would go on passing its differential check in silence.  The check-only
-# cases have no model to compare and are skipped by name.
+# reason would go on passing its differential check in silence.  A case that
+# dies must leave stdout empty and report an error under each engine, which
+# need not be the same error.  The check-only cases have no model to compare
+# and are skipped by name.
 diff_case() {
 	dl=$1
 	awkcmd=$2
@@ -372,11 +378,11 @@ diff_case() {
 	total=$((total + 1))
 	AWK=$awkcmd; export AWK
 	AWKLOG_DUMP=1; export AWKLOG_DUMP
-	invoke "$name" "$awkcmd" semi last > "$tmp/dump.semi" 2> /dev/null
+	invoke "$name" "$awkcmd" semi last > "$tmp/dump.semi" 2> "$tmp/err.semi"
 	semi_status=$?
-	invoke "$name" "$awkcmd" naive last > "$tmp/dump.naive" 2> /dev/null
+	invoke "$name" "$awkcmd" naive last > "$tmp/dump.naive" 2> "$tmp/err.naive"
 	naive_status=$?
-	invoke "$name" "$awkcmd" semi last scan > "$tmp/dump.scan" 2> /dev/null
+	invoke "$name" "$awkcmd" semi last scan > "$tmp/dump.scan" 2> "$tmp/err.scan"
 	scan_status=$?
 	unset AWKLOG_DUMP
 
@@ -395,6 +401,24 @@ diff_case() {
 		report_fail "$base" "$awkcmd" "naive/semi" \
 			"exit status $semi_status with AWKLOG_DUMP set, expected $want_status"
 		return 1
+	fi
+
+	# A run that died has no model and prints nothing, and the engines may
+	# stop at different failures, so only its outcome is compared: the
+	# exit status above, empty stdout and a diagnostic.  A violated
+	# constraint is not a death: evaluation finished, and the dump of it
+	# is compared below like any other.
+	if [ "$semi_status" -ne 0 ] && [ ! -s "$tmp/dump.semi" ]; then
+		for run in semi naive scan; do
+			if [ -s "$tmp/dump.$run" ] || [ ! -s "$tmp/err.$run" ]; then
+				report_fail "$base" "$awkcmd" "naive/semi" \
+					"under $run, a failed run must print nothing and report an error"
+				sed 's/^/    | /' "$tmp/dump.$run" "$tmp/err.$run"
+				return 1
+			fi
+		done
+		[ "${VERBOSE:-0}" = 1 ] && echo "ok   $base [$awkcmd -D naive/semi]"
+		return 0
 	fi
 
 	if ! diff -u "$tmp/dump.naive" "$tmp/dump.semi" > "$tmp/diff" 2>&1; then

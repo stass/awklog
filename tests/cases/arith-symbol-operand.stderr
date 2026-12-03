@@ -1,0 +1,1 @@
+arith-symbol-operand.dl:5:25: error: operand of '*' is the symbol foo

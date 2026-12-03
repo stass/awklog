@@ -1,0 +1,1 @@
+arith-zero-divisor.dl:4:30: error: division by zero: 10 / 0

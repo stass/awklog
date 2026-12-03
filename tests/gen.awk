@@ -29,6 +29,13 @@
 #	  program orders values of different types, which every awk must do
 #	  alike, and = and != are where foo, "foo" and 42 have to stay
 #	  distinct;
+#	- arithmetic: comparisons with an expression of one or two
+#	  operators on one side, over bound variables and small integer
+#	  constants, sometimes with the second operation in parentheses;
+#	- programs that fail at run time on purpose: a divisor drawn from
+#	  data that holds 0, an operand bound to a symbol or a string, and
+#	  now and then a factor of 2^52, which overflows.  The driver
+#	  checks that such a run fails under every engine and awk alike;
 #	- a query or two at random, then one for each derived predicate that
 #	  no rule or query reads yet, so that awklog has no unused predicate
 #	  to warn about.
@@ -102,8 +109,9 @@ BEGIN {
 			emit(atom(p, query_vars(p)) "?")
 
 	printf "%% gen seed=%d numeric=%d facts=%d rules=%d recursive=%d " \
-		"negations=%d comparisons=%d\n", seed, numeric, stat_facts,
-		stat_rules, stat_recursive, stat_negations, stat_comparisons
+		"negations=%d comparisons=%d arithmetic=%d\n", seed, numeric,
+		stat_facts, stat_rules, stat_recursive, stat_negations,
+		stat_comparisons, stat_arithmetic
 	for (i = 1; i <= out_n; i++)
 		print out[i]
 }
@@ -190,6 +198,30 @@ function bound_term() {
 	return const_pick()
 }
 
+# An operand: a bound variable, else a small integer constant -- a symbol or
+# a string constant would be refused before evaluation -- and rarely 2^52,
+# whose product with anything of magnitude 2 or more overflows.
+function arith_operand() {
+	if (nbound > 0 && rnd(3) != 0)
+		return bound[1 + rnd(nbound)]
+	if (rnd(10) == 0)
+		return "4503599627370496"
+	return rnd(9) - 3
+}
+
+# One or two operators over operands; the second operation is sometimes
+# parenthesized on the right, so precedence and grouping both get exercised.
+function arith_expr(   ops, left, op) {
+	split("+ - * / mod", ops, " ")
+	left = arith_operand() " " ops[1 + rnd(5)] " " arith_operand()
+	if (rnd(3) != 0)
+		return left
+	op = ops[1 + rnd(5)]
+	if (rnd(2) == 0)
+		return left " " op " " arith_operand()
+	return arith_operand() " " op " (" left ")"
+}
+
 function emit_rule(h, base_case,   lv, npos, nneg, ncmp, i, k, p, args, t,
     nlit, lit, j, tmp, head, rec, ops, nops) {
 	lv = plevel[h]
@@ -238,9 +270,17 @@ function emit_rule(h, base_case,   lv, npos, nneg, ncmp, i, k, p, args, t,
 
 	nops = split("= != < <= > >=", ops, " ")
 	ncmp = (nbound > 0 && rnd(3) == 0) ? 1 + rnd(2) : 0
+	# An expression in a mixed program almost always meets a symbol or a
+	# string and fails the run, so those get fewer.
 	for (i = 1; i <= ncmp; i++) {
-		lit[++nlit] = bound[1 + rnd(nbound)] " " ops[1 + rnd(nops)] " " \
-			bound_term()
+		if (rnd(numeric ? 2 : 6) == 0) {
+			lit[++nlit] = arith_expr() " " ops[1 + rnd(nops)] " " \
+				bound_term()
+			stat_arithmetic++
+		} else {
+			lit[++nlit] = bound[1 + rnd(nbound)] " " \
+				ops[1 + rnd(nops)] " " bound_term()
+		}
 		stat_comparisons++
 	}
 

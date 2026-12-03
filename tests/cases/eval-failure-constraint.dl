@@ -1,0 +1,8 @@
+% Arithmetic in a constraint fails like anywhere else.  The violations the
+% constraints before it found are reported, then the failure, and the run
+% stops there.
+reading(t1, 50).
+reading(t2, foo).
+reading(t3, 120).
+:- reading(S, V), V > 100, V < 1000.
+:- reading(S, V), V * 2 > 150.

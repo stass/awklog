@@ -1,0 +1,5 @@
+% A constant operand that can never be an integer is refused where it is
+% written, before anything is evaluated, on either side of the operator.
+n(1).
+p(X) :- n(X), foo + X > 1.
+p(X)?

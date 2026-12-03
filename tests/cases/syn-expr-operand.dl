@@ -1,0 +1,4 @@
+% An operator needs an operand on each side.
+n(1).
+p(X) :- n(X), X + > 2.
+p(X)?

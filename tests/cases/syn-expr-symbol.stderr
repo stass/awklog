@@ -1,0 +1,1 @@
+syn-expr-symbol.dl:4:15: error: symbol foo cannot be an operand of '+'

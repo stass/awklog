@@ -1,0 +1,6 @@
+% A result beyond 2^53 - 1 fails the literal, since past that bound a double
+% no longer holds every integer: 2^53 + 1 would round to 2^53.
+m(9007199254740991).
+m(1).
+big(M) :- m(M), M + 1 > 0.
+big(M)?

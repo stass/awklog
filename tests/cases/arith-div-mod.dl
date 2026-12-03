@@ -1,0 +1,16 @@
+% / truncates toward zero and mod takes the sign of the dividend, under
+% every sign combination.  A zero result is 0 and never -0, which as a value
+% would differ from 0 and match nothing in v.
+ v(-20). v(-19). v(-18). v(-17). v(-16). v(-15). v(-14). v(-13). v(-12). v(-11). v(-10). v(-9). v(-8). v(-7). v(-6). v(-5). v(-4). v(-3). v(-2). v(-1). v(0). v(1). v(2). v(3). v(4). v(5). v(6). v(7). v(8). v(9). v(10). v(11). v(12). v(13). v(14). v(15). v(16). v(17). v(18). v(19). v(20).
+v(X), X = 7 / 2?
+v(X), X = -7 / 2?
+v(X), X = 7 / -2?
+v(X), X = -7 / -2?
+v(X), X = 7 mod 2?
+v(X), X = -7 mod 2?
+v(X), X = 7 mod -2?
+v(X), X = -7 mod -2?
+v(X), X = 0 / -5?
+v(X), X = 0 * -5?
+v(X), X = -(0)?
+v(X), X = -3 mod 3?

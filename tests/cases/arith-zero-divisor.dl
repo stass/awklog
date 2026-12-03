@@ -1,0 +1,5 @@
+% A zero divisor fails the literal, with the operands that failed it.
+ratio(10, 0).
+ratio(10, 2).
+high(N, D) :- ratio(N, D), N / D > 1.
+high(N, D)?

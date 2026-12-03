@@ -1,0 +1,4 @@
+% A comment between a sign and its digits is refused too.
+n(- % minus
+42).
+n(X)?

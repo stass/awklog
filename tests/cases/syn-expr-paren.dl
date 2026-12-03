@@ -1,0 +1,4 @@
+% An unclosed parenthesis.
+n(1).
+p(X) :- n(X), (X + 1 > 2.
+p(X)?

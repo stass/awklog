@@ -1,0 +1,4 @@
+% _ has no value, so it cannot be an operand.
+n(1).
+p(X) :- n(X), _ + 1 > X.
+p(X)?

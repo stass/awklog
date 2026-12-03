@@ -1,0 +1,1 @@
+syn-expr-range.dl:4:41: error: integer 9007199254740992 cannot be an operand of '*'

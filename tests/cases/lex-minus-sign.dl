@@ -1,0 +1,11 @@
+% A "-" where a term starts is a sign, and only spaces and tabs may stand
+% between it and its digits.  After an operand, a "-" subtracts, with or
+% without spaces.  -0 is 0.
+n(- 42).
+n(-	7).
+n(-0).
+n(3).
+n(X)?
+n(X), X-1 = 2?
+n(X), X -1 = 2?
+n(X), X > -1, X < 5?

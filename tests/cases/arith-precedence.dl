@@ -1,0 +1,16 @@
+% Each query picks the value of an expression out of v, so its one row is
+% that value.  * / and mod bind tighter than + and -, every binary operator
+% is left-associative, unary minus binds tightest, and parentheses group.
+ v(-20). v(-19). v(-18). v(-17). v(-16). v(-15). v(-14). v(-13). v(-12). v(-11). v(-10). v(-9). v(-8). v(-7). v(-6). v(-5). v(-4). v(-3). v(-2). v(-1). v(0). v(1). v(2). v(3). v(4). v(5). v(6). v(7). v(8). v(9). v(10). v(11). v(12). v(13). v(14). v(15). v(16). v(17). v(18). v(19). v(20).
+v(X), X = 2 + 3 * 4?
+v(X), X = (2 + 3) * 4?
+v(X), X = 7 - 2 - 1?
+v(X), X = 16 / 4 / 2?
+v(X), X = 17 mod 5 mod 3?
+v(X), X = 3 * 7 mod 4?
+v(X), X = 10 - 2 * 3 + 1?
+v(X), X = -2 * -3?
+v(X), X = -(2 + 3)?
+v(X), X = - - 4?
+v(X), X = 2 - -3?
+v(X), 2 * X + 1 = X - 4?

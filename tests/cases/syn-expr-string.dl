@@ -1,0 +1,4 @@
+% A string constant is refused as an operand, under unary minus too.
+n(1).
+p(X) :- n(X), -"x y" * X > 1.
+p(X)?

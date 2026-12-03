@@ -150,6 +150,7 @@ unfinished(X) :- status(X, todo).
 blocked(X) :- depends(X, Y), unfinished(Y).
 ready(X) :- unfinished(X), not blocked(X).
 urgent(X) :- unfinished(X), priority(X, P), P >= 10.
+even(X) :- priority(X, P), P mod 2 = 0.  % arithmetic inside a comparison
 
 % Constraints: a rule with no head, whose body must never hold.
 :- status(X, S), S != todo, S != done.
@@ -175,7 +176,7 @@ no predicate, symbol or label called `not`.
 |---|---|---|
 | symbol | `parser`, `todo`, `foo_bar` | an identifier starting with a lowercase letter |
 | string | `"Rewrite parser"` | escapes `\\` `\"` `\n` `\t` `\r` and no others; a string may not span lines, nor hold a raw control byte other than tab and carriage return (see below) |
-| integer | `0`, `10`, `-42` | optional `-`, then digits; see [Numbers](#numbers) |
+| integer | `0`, `10`, `-42` | digits, with an optional `-` sign before them; see [Numbers](#numbers) |
 
 **Control bytes.** A string literal may not hold a raw control byte: any of
 0x00 to 0x1f other than tab (0x09) and carriage return (0x0d), or DEL
@@ -193,8 +194,24 @@ byte, even in a comment (see [Diagnostics](#diagnostics-and-exit-status)).
 `_` is the anonymous variable, and every `_` is a different one:
 `pair(_, _)` matches any pair, not only pairs of equal values.
 
-**Comparisons** are `=`, `!=`, `<`, `<=`, `>` and `>=`. There is no
-arithmetic: `-` is only ever the sign of an integer literal.
+**Comparisons** are `=`, `!=`, `<`, `<=`, `>` and `>=`. Either operand may
+be an integer expression: `+`, `-`, `*`, `/`, `mod`, unary `-` and
+parentheses, as in `N < M * 2` or `X mod 2 = 0`. Unary minus binds tightest,
+then `*`, `/` and `mod`, then `+` and `-`, all left-associative. `/`
+truncates toward zero and `mod` takes the sign of the dividend: `-7 / 2` is
+`-3` and `-7 mod 2` is `-1`. `mod` is an operator only directly after an
+operand, so it stays usable as a symbol and as a predicate name.
+
+A `-` where a term or an operand begins, followed by an integer on the same
+line with only spaces and tabs between, is that integer's sign: `-42` and
+`- 42` are the same constant, and `X > -1` compares two plain terms. A line
+break or a comment between the two is a syntax error in a fact or an atom.
+After an operand, `-` subtracts, so `X-1` is `X - 1`. Expressions stand only
+in comparisons: facts, heads and the arguments of atoms hold plain terms. A
+`_` cannot be an operand, and neither can a symbol, a string or an integer
+constant beyond 2⁵³ − 1 in magnitude, which is an error where it is written
+(`symbol foo cannot be an operand of '+'`). A comparison only tests: `=`
+does not bind a variable (see Safety below).
 
 **Constraints** use the headless spelling of answer set programming (clingo,
 DLV): `:- body.` states that the body must have no match. It is not
@@ -222,7 +239,8 @@ rules in a file, and of literals in a body, does not change the result.
 - **Recursion** may be direct or mutual, and cyclic data is fine: evaluation
   stops when a round derives nothing new.
 - **Safety.** Every variable in a rule's head, in a negated literal, or in a
-  comparison must also appear in a positive literal of the same body; a `_`
+  comparison, its expressions included, must also appear in a positive
+  literal of the same body; a `_`
   in a negated literal is the one exception (see Existential negation below).
   The same holds for the variables of a query or a constraint. `=` does not
   bind a variable in this version; it only compares two values that are already
@@ -257,6 +275,19 @@ rules in a file, and of literals in a body, does not change the result.
   true for every integer and `X > 0` for every symbol and string. That holds
   for constants too: an ordering against a constant of another type is legal,
   and is decided by type.
+- **Arithmetic can fail.** Every operand and every result must be an
+  integer within ±(2⁵³ − 1), where every result is exact (see
+  [Numbers](#numbers)). A step fails on an operand that is not such an
+  integer (a symbol or a string from the data, say), on a result beyond that
+  range, and on a zero divisor. The first failure stops the run, reported
+  at the operator that failed (see
+  [Diagnostics](#diagnostics-and-exit-status)). A comparison without an
+  operator never fails, and it runs as soon as its variables are bound,
+  before every comparison with one, wherever it is written: so in
+  `ratio(N, D), N / D > 3, D != 0` the guard `D != 0` keeps the zero
+  divisor away from the division. Comparisons with an operator run last, in
+  the order they are written, so one of them guards the next only when it
+  is written first.
 - **An undefined predicate is empty.** A predicate used in a body or query but
   given no facts and no rules is treated as an empty relation, with a warning
   on standard error. This lets a program run when the file holding some of its
@@ -269,8 +300,9 @@ rules in a file, and of literals in a body, does not change the result.
   sees, and the usual cause is a misspelt head, which would otherwise
   quietly drop the check the rule was written to be.
 - **Constraints** run once every stratum is complete, before any query. A
-  row that satisfies a constraint's body is a violation. Every violation is
-  reported on standard error (see
+  row that satisfies a constraint's body is a violation; a binding whose
+  arithmetic fails is not one, but stops the run as a failure. Every
+  violation is reported on standard error (see
   [Diagnostics](#diagnostics-and-exit-status)), and once all constraints
   have run the program exits with status 1 without printing any query
   result. A constraint defines nothing, and the predicates in its body count
@@ -296,6 +328,16 @@ Very large values also print in exponent form: `12345678901234567890` comes
 out as `1.2345678901234567e+19`. A leading zero is not significant, so
 `007` and `7` are one value. A literal beyond the largest double, about
 1.8 × 10³⁰⁸, is an error where it is written.
+
+Arithmetic is exact because it never leaves ±(2⁵³ − 1),
+±9,007,199,254,740,991: every operand and every result must lie in that
+range, and a step that would leave it fails (`integer overflow:
+9007199254740991 + 1`). The bound is one less than 2⁵³ because the exact sum
+2⁵³ + 1 rounds to 2⁵³, so only a result strictly inside 2⁵³ is known to be
+exact. A larger number from the data can still be stored and compared, but
+not computed with. `/` and `mod` are computed with `int()`, which truncates,
+and never with an awk's `%`; a computed zero is always `0`, never `-0`, and
+so is the literal `-0`.
 
 If exact large numbers matter, as they do for 64-bit identifiers, hashes and
 timestamps in nanoseconds, write them as strings or symbols. Equality on
@@ -358,8 +400,18 @@ rules.dl:1:1: error: unsafe rule: variable 'X' in the head of p/1 is not bound b
 ```
 
 The first error stops the run; there is no error recovery. A violated
-constraint is the one exception, below. Usage errors carry no location:
-`awklog: unknown output format: json`, `awklog: notes.dl: cannot open`.
+constraint is the exception, below. Usage errors
+carry no location: `awklog: unknown output format: json`,
+`awklog: notes.dl: cannot open`.
+
+**Standard output is all or nothing.** Query rows are held back until the
+last query has run, and a run that stops with an error, a failed evaluation
+or a violated constraint writes no row at all, not even those of the queries
+that ran before the failure. The exit status is the signal to read: an empty
+standard output is also what a query with no rows produces, so a pipeline
+that consumes awklog's output should check its status, with `set -o
+pipefail` or its equivalent, rather than take empty output for an empty
+answer.
 
 A program file that holds a NUL byte anywhere, comments included, is refused
 by the wrapper before awk runs, with status 1 and the first NUL's line and
@@ -436,10 +488,21 @@ order `-s` sorts by), and then the run exits with status 1 without printing
 any query result. `-W` does not change this; a violation is an error
 already.
 
+**An evaluation failure** is reported at the operator that failed, with the
+operands that failed it, and like any other error the first one stops the
+run: no later binding, stratum, constraint or query runs, and nothing is
+printed on standard output. Whether a program fails does not depend on the
+evaluator (`-D`) or on `-I`, but when several bindings would fail, which one
+is met first, and so reported, may:
+
+```text
+prices.dl:9:18: error: operand of '*' is the symbol foo
+```
+
 | status | meaning |
 |---|---|
 | 0 | success, including a run that printed warnings without `-W` |
-| 1 | an error in the program or a query: syntax, safety or stratification; a violated constraint; with `-W`, also any warning |
+| 1 | an error in the program or a query: syntax, safety or stratification; a violated constraint; a failed evaluation; with `-W`, also any warning |
 | 2 | a usage error: an unknown option, format or mode, a locale that changes how awk counts, orders or prints, or an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
 
 ## Running awklog.awk directly
@@ -513,6 +576,12 @@ per row, though a single scan would have answered it.
 The join recurses once per body literal. Bodies of a dozen literals are tested
 and fine under every awk here.
 
+Output does not stream. Query rows are kept in memory and written only when
+the run is done, so that a failed run writes none (see
+[Diagnostics](#diagnostics-and-exit-status)); a query with many rows costs
+memory for all of them, and nothing appears on standard output until the
+last query has run.
+
 Under BWK awk, string operations cost time proportional to the length of the
 line being scanned, so one very long line is slow to read in: 20,000 facts
 take about 0.5 s written one per line, but about 8 s written on a single line.
@@ -548,7 +617,10 @@ with the file and line number each came from. All the real work happens in
 1. **Lex and parse.** A hand-written lexer walks a (line, column) cursor over
    the saved lines, so every token knows its `file:line:column` for free. The
    parser is recursive descent with one token of lookahead, and a second only
-   to tell whether a statement starts with a label. Facts, rules,
+   to tell whether a statement starts with a label and whether a literal
+   that starts with a name is an atom or an operand (`foo = X`,
+   `n mod 2 = 1`). An expression is parsed into a postfix program, so
+   evaluating it is a loop over a value stack. Facts, rules,
    queries and constraints all become *rules*: a fact is a rule with an empty
    body, a query is a rule whose head is its list of named variables, and a
    constraint is a query whose rows are violations. Everything gets an
@@ -558,7 +630,8 @@ with the file and line number each came from. All the real work happens in
 2. **Load facts** into the tuple store (below).
 3. **Check safety.** For each rule, collect every variable that some positive
    literal binds, then insist that every variable in the head, in a negation
-   (a `_` there aside) and in a comparison is among them. This ignores the
+   (a `_` there aside) and in a comparison, expressions included, is among
+   them. This ignores the
    order the body is written in, because evaluation reorders it anyway. The
    same stage warns about a predicate that is read but never defined, and
    one that is derived but never read.
@@ -574,15 +647,19 @@ with the file and line number each came from. All the real work happens in
    predicates; none needs an SCC algorithm.
 5. **Evaluate** one stratum at a time, lowest first. Lower strata are
    complete and never change while a higher one runs, which is what makes
-   `not` well defined.
+   `not` well defined. The first binding whose arithmetic fails stops the
+   run.
 6. **Check constraints** against the finished relations, in source order.
    Each runs like a query, keeping and sorting its rows; if any constraint
    has a row, they are all reported and the run fails here.
 7. **Run queries** against the finished relations, in source order and then
-   `-q` order. A query joins exactly like a rule, but the last step prints a
+   `-q` order. A query joins exactly like a rule, but the last step makes a
    row instead of storing a tuple. Under `-s` a query keeps its rows and
-   sorts them before printing, with a merge sort over the same comparison
-   that `<` uses, since POSIX awk has no sort function.
+   sorts them, with a merge sort over the same comparison that `<` uses,
+   since POSIX awk has no sort function. The rows go to a buffer, which is
+   written to standard output only once the last query has run without
+   failure; one function writes standard output, and `make lint` checks
+   that nothing else does.
 
 **Values and tuples.** Every constant is stored with a type tag: `s:foo` for
 a symbol, `q:foo` for a string, `n:42` for a number. That's why `foo`,
@@ -623,7 +700,17 @@ its delta. Before each run of a rule, the body is reordered: filters go first
 as soon as their variables are bound, then the positive literal with the
 most bound arguments, then the smallest relation, then the earliest in the
 source. The tie-breaks make the order deterministic, and indexes do not
-change it.
+change it. A comparison with an operator in it is left out of that
+reordering and runs after every other literal, those with an operator in the
+order they are written. That gives up pruning: in `p(X, Y) :- n(X), m(Y),
+X + 1 > 5.` the test cannot cut `n` down before `m` is scanned. In exchange,
+the bindings that reach a literal that can fail are the complete ones that
+pass every test that cannot, whatever order the rest took, and both
+evaluators visit every such binding of the finished relations, since a
+failed binding derives nothing. That is why a program fails under one
+evaluator exactly when it fails under the other. The run stops at the first
+failure it meets, and which one that is depends on the order an evaluator
+reaches the bindings in, so two evaluators may report different ones.
 
 **Semi-naive evaluation.** Within a stratum, every rule first runs once over
 the full relations. After that, any missing derivation must use a row that
@@ -640,7 +727,7 @@ loop.
 
 - An interactive mode. `-q`, `-v` and repeated runs cover the same ground,
   and keeping the engine batch-only means an error always ends the run.
-- Arithmetic, aggregates (`count`, `min`, …), floating point.
+- Aggregates (`count`, `min`, …), floating point.
 - Binding a variable with `=`: `=` only compares.
 - JSON output.
 
@@ -652,27 +739,33 @@ make test     # every case under -D semi, -D naive and -D semi -I, under every
               # and through -D semi with and without -I
 make sweep    # the same, but fail unless BWK awk, mawk and gawk are all installed
 make fuzz     # 500 random programs, checked the same way (FUZZ="count seed")
-make lint     # sh -n, awk parse check, and a grep for non-POSIX constructs
+make lint     # sh -n, awk parse check, a grep for non-POSIX constructs, and
+              # checks that stderr and stdout each have one writer
 ```
 
 Each case in `tests/cases/` is a program with its expected output, which the
 semi-naive engine must also produce with `-I`. Every case also runs through
 both evaluators, and through the semi-naive one with `-I`, with the whole
-model dumped, and the three dumps must match. The dump sorts its lines with
-the same merge sort as `-s`, each line compared whole and bytewise, so its
-order rests on neither the engine nor the locale. Some cases are symlinks into
-`examples/`, so that the commands each example lists are tested too. A case
-whose result rests on the awk itself, such as whether it compares bytes
-under a given locale, may list a second outcome that is also correct or name
-the awks it runs under, and a case that needs a locale which is not
-installed is skipped and counted as such.
+model dumped, and the three dumps must match; a run stopped by an error has
+no dump, and the three need only agree on its exit status. The dump sorts its
+lines with the same merge sort as `-s`, each line compared whole and
+bytewise, so its order rests on neither the engine nor the locale. Some cases
+are symlinks into `examples/`, so that the commands each example lists are
+tested too. A case whose result rests on the awk itself, such as whether it
+compares bytes under a given locale, or on which failure an evaluator meets
+first, may list a second outcome that is also correct or name the awks it
+runs under, and a case that needs a locale which is not installed is skipped
+and counted as such.
 `tests/gen.awk` writes random safe, stratified programs — recursion, mutual
-recursion, negation, comparisons, all three value types — and
-`tests/fuzz.sh` runs each through both evaluators under every awk: the dumps
-must match between the engines and between the awks, and the unsorted output
-must not change under `-I`. A failure names its seed, and the generator
-carries its own random number generator, so `awk -v seed=N -f tests/gen.awk`
-rebuilds the same program under any awk.
+recursion, negation, comparisons, arithmetic, all three value types, and some
+that fail at run time on purpose — and `tests/fuzz.sh` runs each through both
+evaluators under every awk: the dumps and exit statuses must match between
+the engines and between the awks, and the unsorted output and exit status
+must not change under `-I`. A run that fails must print nothing on standard
+output and report an error, but which failure it reports is not compared. A
+failure names its seed, and the generator carries its own random number
+generator, so `awk -v seed=N -f tests/gen.awk` rebuilds the same program
+under any awk.
 
 ## License
 

@@ -1,0 +1,8 @@
+% A failure stops the run in its stratum: rules of a higher stratum never
+% run, so the failure they would meet goes unreported.
+n(0).
+n(1).
+s(foo).
+inverse(X) :- n(X), 1 / X = 1.
+rest(X) :- s(X), not inverse(X), X + 1 > 0.
+rest(X)?

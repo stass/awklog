@@ -1,0 +1,2 @@
+eval-failure-constraint.dl:7:1: error: constraint violated: S=t3, V=120
+eval-failure-constraint.dl:8:21: error: operand of '*' is the symbol foo

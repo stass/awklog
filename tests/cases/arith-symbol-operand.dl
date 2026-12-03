@@ -1,0 +1,6 @@
+% An operand from the data must be an integer: a symbol fails the literal,
+% and the message names its type.
+size(a, 3).
+size(b, foo).
+big(P) :- size(P, N), N * 2 > 5.
+big(P)?

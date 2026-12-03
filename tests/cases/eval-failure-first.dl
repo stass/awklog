@@ -1,0 +1,9 @@
+% Several bindings fail at one literal, and the run stops at the first of
+% them it meets.  Which one that is depends on the order an engine reaches
+% the rows in, so the message is pinned only up to the dividend.
+ratio(9, 0).
+ratio(7, 0).
+ratio(10, 0).
+ratio(8, 2).
+high(N) :- ratio(N, D), N / D > 1.
+high(N)?

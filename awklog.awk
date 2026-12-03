@@ -43,6 +43,7 @@ END {
 			run_queries()
 		if (opt_dump)
 			dump_relations()
+		output_write()
 	}
 	if (opt_verbose)
 		print_stats()
@@ -104,7 +105,9 @@ function init(   code) {
 	# that the two engines are compared over the whole model and not only
 	# over what the queries happen to ask.
 	# It also suppresses the queries' own rows -- see row_print() -- so
-	# that what reaches stdout is the model and nothing else.
+	# that what reaches stdout is the model and nothing else.  The dump
+	# follows a violated constraint too, since evaluation did finish, but
+	# not an error or a failed evaluation, which stop the run.
 	opt_dump = opt_flag(awklog_dump, "dump")
 
 	if (opt_format != "text" && opt_format != "csv" && opt_format != "tsv")
@@ -121,6 +124,10 @@ function init(   code) {
 	else
 		FIELDSEP = " "
 
+	# Arithmetic is exact on integers up to 2^53 - 1 in magnitude; see
+	# int_exact().
+	INT_EXACT_MAX = 9007199254740991
+
 	src_n = 0
 	stat_lines = 0
 	pred_n = 0
@@ -128,6 +135,8 @@ function init(   code) {
 	rule_n = 0
 	query_n = 0
 	constraint_n = 0
+	expr_count = 0
+	out_n = 0
 	stat_files = 0
 	stat_input_facts = 0
 	stat_dup_facts = 0
@@ -325,7 +334,9 @@ function source_add_query(text,   parts, i, n, start) {
 #
 # Token kinds are IDENT, VAR, ANON, INT, STR, not, EOF and the punctuation
 # spelled as itself ("(", ")", ",", ".", "?", ":-", "::", "=", "!=", "<", "<=",
-# ">", ">="), so a diagnostic can name a token without a translation table.
+# ">", ">=", "+", "-", "*", "/"), so a diagnostic can name a token without a
+# translation table.  mod is an IDENT, an operator only where the expression
+# parser expects one.
 
 function lex_start(i) {
 	lex_i = i
@@ -362,12 +373,14 @@ function lex_peek() {
 	return pk_kind
 }
 
-# The kind of the token after the lookahead, for the one place the grammar
-# needs two: whether a statement begins with a label, "name ::".  The scanner
-# is a function of the cursor alone, so it runs ahead and the cursor and the
-# lookahead slot are put back afterwards.  A lexical error in that second
-# token stops the run here rather than in the parser a step later, with the
-# same message, since the parser scans that token next either way.
+# The kind of the token after the lookahead, with its text in pk2_text, for
+# the two places the grammar needs two: whether a statement begins with a
+# label, "name ::", and whether a literal that begins with a name is an atom
+# or an operand, "foo = X" or "n mod 2".  The scanner is a function of the
+# cursor alone, so it runs ahead and the cursor and the lookahead slot are put
+# back afterwards.  A lexical error in that second token stops the run here
+# rather than in the parser a step later, with the same message, since the
+# parser scans that token next either way.
 function lex_peek2(   i, col, end_ln, end_col, kind, text, ln, pcol, kind2) {
 	lex_peek()
 	i = lex_i
@@ -379,6 +392,7 @@ function lex_peek2(   i, col, end_ln, end_col, kind, text, ln, pcol, kind2) {
 	ln = pk_ln
 	pcol = pk_col
 	kind2 = lex_scan()
+	pk2_text = pk_text
 	lex_i = i
 	lex_col = col
 	lex_end_ln = end_ln
@@ -416,7 +430,7 @@ function lex_skip_space(   c) {
 	}
 }
 
-function lex_scan(   line, c, n, span, two) {
+function lex_scan(   line, c, span, two) {
 	lex_skip_space()
 	pk_ln = lex_i
 	pk_col = lex_col
@@ -439,26 +453,24 @@ function lex_scan(   line, c, n, span, two) {
 		return pk_kind = lex_word_kind(pk_text)
 	}
 
-	# "-" is a sign on a numeric literal, never an operator: there is no
-	# arithmetic.
-	if (c == "-" || index(DIGITS, c) > 0) {
-		n = (c == "-") ? 1 : 0
-		span = lex_span(line, lex_col + n, DIGITS)
-		if (span == 0)
-			lex_error(lex_i, lex_col, "expected a digit after '-'")
-		pk_text = substr(line, lex_col, n + span)
-		lex_col += n + span
+	# An integer is digits only.  A "-" is a token of its own, which the
+	# parser takes for a sign or for subtraction by where it stands.
+	if (index(DIGITS, c) > 0) {
+		span = lex_span(line, lex_col, DIGITS)
+		pk_text = substr(line, lex_col, span)
+		lex_col += span
 		return pk_kind = "INT"
 	}
 
-	# Two-byte tokens first, so that "<=" is not read as "<" then "=".
+	# Two-byte tokens first, so that "<=" is not read as "<" then "=", nor
+	# ":-" as ":" then "-".
 	two = substr(line, lex_col, 2)
 	if (two == ":-" || two == "::" || two == "!=" || two == "<=" ||
 	    two == ">=") {
 		lex_col += 2
 		return pk_kind = two
 	}
-	if (index("(),.?=<>", c) > 0) {
+	if (index("(),.?=<>+-*/", c) > 0) {
 		lex_col++
 		return pk_kind = c
 	}
@@ -614,6 +626,26 @@ function number_text(v) {
 	if (v == int(v) && v < 9007199254740992 && v > -9007199254740992)
 		return sprintf("%d", v)
 	return sprintf("%.17g", v)
+}
+
+# Whether arithmetic may take or yield the number x.  Every integer of
+# magnitude at most 2^53 - 1 is a double, and IEEE arithmetic rounds an exact
+# result beyond that to at least 2^53, so testing a computed result against
+# this bound catches every inexact one; testing against 2^53 would accept
+# 2^53 + 1, which rounds to 2^53.
+function int_exact(x) {
+	return x >= -INT_EXACT_MAX && x <= INT_EXACT_MAX
+}
+
+# How a diagnostic names an encoded value together with its type.
+function value_noun(v,   kind, text) {
+	kind = substr(v, 1, 1)
+	text = value_decode(substr(v, 3))
+	if (kind == "s")
+		return "symbol " text
+	if (kind == "q")
+		return "string " text_quote(text)
+	return "integer " text
 }
 
 # ----------------------------------------------------------- tuple store ---
@@ -838,6 +870,7 @@ function rule_new(ln, col,   r) {
 	rule_is_fact[r] = 0
 	rule_is_query[r] = 0
 	rule_is_constraint[r] = 0
+	rule_fallible_n[r] = 0
 	rule_label[r] = ""
 	return r
 }
@@ -869,9 +902,10 @@ function rule_query_head(r,   s, n) {
 
 # literal := atom | "not" atom | comparison
 #
-# An IDENT in literal position starts an atom unless a comparison operator
-# follows it, in which case it is a bare symbol operand ("foo = X").
-function parse_literal(r, i,   k, name, ln, col) {
+# An IDENT in literal position starts an atom unless a comparison or an
+# arithmetic operator follows it, in which case it is a bare symbol operand
+# ("foo = X").
+function parse_literal(r, i,   k, k2) {
 	k = lex_peek()
 	if (k == "not") {
 		lex_next()
@@ -881,25 +915,17 @@ function parse_literal(r, i,   k, name, ln, col) {
 		return
 	}
 	if (k == "IDENT") {
-		lex_next()
-		name = tok_text
-		ln = tok_ln
-		col = tok_col
-		if (!comparator_p(lex_peek())) {
+		k2 = lex_peek2()
+		if (!comparator_p(k2) && !operator_p(k2, pk2_text)) {
+			lex_next()
 			rule_lit_kind[r, i] = 1
-			parse_atom(r, i, name, ln, col)
+			parse_atom(r, i, tok_text, tok_ln, tok_col)
 			return
 		}
-		pt_kind = 2
-		pt_val = value_encode("s", name)
-		parse_comparison(r, i, ln, col)
-		return
 	}
-	if (k == "VAR" || k == "ANON" || k == "INT" || k == "STR") {
-		ln = pk_ln
-		col = pk_col
-		parse_term(r)
-		parse_comparison(r, i, ln, col)
+	if (k == "IDENT" || k == "VAR" || k == "ANON" || k == "INT" ||
+	    k == "STR" || k == "-" || k == "(") {
+		parse_comparison(r, i)
 		return
 	}
 	die(source_where(pk_ln, pk_col),
@@ -944,29 +970,209 @@ function parse_atom(r, i, name, ln, col,   argc, k, mask) {
 		rule_lit_mask[r, i] = mask
 }
 
-# comparison := term comparator term   -- the left operand is in pt_kind/pt_val.
-function parse_comparison(r, i, ln, col,   op) {
-	term_kind[r, i, 1] = pt_kind
-	term_val[r, i, 1] = pt_val
+# comparison := expr comparator expr
+#
+# Its operands go to term positions 1 and 2 of the literal.  An operand that
+# is a single term is stored as that term (kinds 1 to 4), so a comparison of
+# lone terms is a test that cannot fail.  Any other
+# operand is kind 5, an expression, and makes the literal fallible.
+function parse_comparison(r, i,   op) {
+	lex_peek()
+	rule_lit_line[r, i] = pk_ln
+	rule_lit_col[r, i] = pk_col
+	parse_operand(r, i, 1)
 	op = lex_next()
 	if (!comparator_p(op))
 		die(source_where(tok_ln, tok_col), "syntax error: expected a " \
 			"comparison operator, found " token_desc(tok_kind, tok_text))
-	parse_term(r)
-	term_kind[r, i, 2] = pt_kind
-	term_val[r, i, 2] = pt_val
+	parse_operand(r, i, 2)
 	rule_lit_kind[r, i] = 3
 	rule_lit_pred[r, i] = 0
 	rule_lit_op[r, i] = op
 	rule_lit_arity[r, i] = 2
-	rule_lit_line[r, i] = ln
-	rule_lit_col[r, i] = col
+	if (term_kind[r, i, 1] == 5 || term_kind[r, i, 2] == 5) {
+		lit_fallible[r, i] = 1
+		rule_fallible_n[r]++
+	}
+}
+
+# An expression is a postfix program over one value stack:
+#
+#	expr_n[e]		its number of steps
+#	expr_op[e, j]		"v" push a slot's value, "c" push a constant,
+#				"+" "-" "*" "/" "mod" pop two and push one,
+#				"neg" negate the top
+#	expr_arg[e, j]		the slot of "v", the encoded constant of "c"
+#	expr_line[e, j], expr_col[e, j]	where the step is written
+#
+# The parser emits the steps as it reads them, so evaluating one is a loop
+# and no expression drives recursion at run time.
+function parse_operand(r, i, k,   e) {
+	# The steps go to the next free expression, which is kept only if
+	# they hold an operator; a lone term leaves it free for the next.
+	e = expr_count + 1
+	expr_n[e] = 0
+	parse_sum(r, e)
+	if (expr_n[e] > 1) {
+		expr_count = e
+		term_kind[r, i, k] = 5
+		term_val[r, i, k] = e
+		return
+	}
+	# A single term, perhaps in parentheses.  The type tag of an encoded
+	# constant gives its term kind.
+	if (expr_op[e, 1] == "v")
+		term_kind[r, i, k] = 1
+	else
+		term_kind[r, i, k] = 1 + index("sqn", substr(expr_arg[e, 1], 1, 1))
+	term_val[r, i, k] = expr_arg[e, 1]
+}
+
+# sum := product (("+" | "-") product)*
+#
+# "left" is the first step of the left operand throughout; after the first
+# operator that operand is a compound result, which expr_check_term() leaves
+# alone.
+function parse_sum(r, e,   left, right, op, ln, col) {
+	left = expr_n[e] + 1
+	parse_product(r, e)
+	while (lex_peek() == "+" || pk_kind == "-") {
+		op = lex_next()
+		ln = tok_ln
+		col = tok_col
+		expr_check_term(r, e, left, op)
+		right = expr_n[e] + 1
+		parse_product(r, e)
+		expr_check_term(r, e, right, op)
+		expr_emit(e, op, "", ln, col)
+	}
+}
+
+# product := unary (("*" | "/" | "mod") unary)*
+function parse_product(r, e,   left, right, op, ln, col) {
+	left = expr_n[e] + 1
+	parse_unary(r, e)
+	while (operator_p(lex_peek(), pk_text) && pk_kind != "+" &&
+	    pk_kind != "-") {
+		lex_next()
+		op = (tok_kind == "IDENT") ? "mod" : tok_kind
+		ln = tok_ln
+		col = tok_col
+		expr_check_term(r, e, left, op)
+		right = expr_n[e] + 1
+		parse_unary(r, e)
+		expr_check_term(r, e, right, op)
+		expr_emit(e, op, "", ln, col)
+	}
+}
+
+# unary := "-" unary | primary
+#
+# A "-" that the sign rule joins to the integer after it is that integer's
+# sign, as wherever a term stands, so "X > -1" compares two lone terms; any
+# other "-" here negates what follows.
+function parse_unary(r, e,   ln, col, operand) {
+	if (lex_peek() != "-") {
+		parse_primary(r, e)
+		return
+	}
+	lex_next()
+	ln = tok_ln
+	col = tok_col
+	if (lex_peek() == "INT" && sign_joins(ln, col, pk_ln, pk_col)) {
+		lex_next()
+		term_from_token(r, "-", ln, col)
+		expr_emit_term(e)
+		return
+	}
+	operand = expr_n[e] + 1
+	parse_unary(r, e)
+	expr_check_term(r, e, operand, "-")
+	expr_emit(e, "neg", "", ln, col)
+}
+
+# primary := term | "(" sum ")"
+function parse_primary(r, e) {
+	if (lex_peek() == "(") {
+		lex_next()
+		parse_sum(r, e)
+		expect(")", "')'")
+		return
+	}
+	parse_term(r)
+	expr_emit_term(e)
+}
+
+function expr_emit(e, op, arg, ln, col,   j) {
+	j = ++expr_n[e]
+	expr_op[e, j] = op
+	expr_arg[e, j] = arg
+	expr_line[e, j] = ln
+	expr_col[e, j] = col
+}
+
+# The term parse_term() or term_from_token() just left in pt_*.
+function expr_emit_term(e) {
+	if (pt_kind == 1)
+		expr_emit(e, "v", pt_val, pt_ln, pt_col)
+	else
+		expr_emit(e, "c", pt_val, pt_ln, pt_col)
+}
+
+# An operand of op that is the single step "from" -- so a lone term -- is
+# refused here when it could never be an integer arithmetic takes: a _,
+# which has no value, or a symbol, a string or an integer constant beyond
+# the exact range.  A compound operand is an operator's result, an integer
+# by construction, and a variable is checked when evaluation reads it.
+function expr_check_term(r, e, from, op,   v, where) {
+	if (expr_n[e] != from)
+		return
+	where = source_where(expr_line[e, from], expr_col[e, from])
+	v = expr_arg[e, from]
+	if (expr_op[e, from] == "v") {
+		if (rule_var_name[r, v] == "")
+			die(where, "syntax error: _ cannot be an operand of '" op "'")
+		return
+	}
+	if (substr(v, 1, 1) != "n" || !int_exact(substr(v, 3) + 0))
+		die(where, "error: " value_noun(v) " cannot be an operand of '" \
+			op "'")
+}
+
+# Whether a "-" at (ln, col) is the sign of the token at (tln, tcol): on the
+# same line with only spaces and tabs between, never a line break or a
+# comment, so that a sign is always seen on the line of the digits it
+# negates.
+function sign_joins(ln, col, tln, tcol) {
+	return tln == ln &&
+		substr(src_text[ln], col + 1, tcol - col - 1) ~ /^[ \t]*$/
 }
 
 # Terms return through pt_kind/pt_val: 1 variable slot, 2 symbol, 3 string,
-# 4 number, with constants already encoded.
-function parse_term(r,   k) {
-	k = lex_next()
+# 4 number, with constants already encoded, and their location through
+# pt_ln/pt_col.  A "-" where a term starts is the sign of an integer.
+function parse_term(r,   ln, col) {
+	if (lex_next() != "-") {
+		term_from_token(r, "", tok_ln, tok_col)
+		return
+	}
+	ln = tok_ln
+	col = tok_col
+	if (lex_next() != "INT")
+		die(source_where(tok_ln, tok_col), "syntax error: expected " \
+			"an integer after '-', found " token_desc(tok_kind, tok_text))
+	if (!sign_joins(ln, col, tok_ln, tok_col))
+		die(source_where(ln, col), "syntax error: only spaces and tabs " \
+			"may separate '-' from its digits")
+	term_from_token(r, "-", ln, col)
+}
+
+# The term the current token spells, with sign ("" or "-") before an
+# integer, written at (ln, col).
+function term_from_token(r, sign, ln, col,   k) {
+	k = tok_kind
+	pt_ln = ln
+	pt_col = col
 	if (k == "VAR") {
 		pt_kind = 1
 		pt_val = var_slot(r, tok_text)
@@ -983,12 +1189,11 @@ function parse_term(r,   k) {
 		# A literal past the largest double becomes infinity, which each
 		# awk spells its own way ("inf", "+inf") and mawk reads back as
 		# 0, so it would be neither one value nor one spelling.
-		if (tok_text + 0 > 1.7976931348623157e308 ||
-		    tok_text + 0 < -1.7976931348623157e308)
-			die(source_where(tok_ln, tok_col), "error: integer literal " \
+		if (tok_text + 0 > 1.7976931348623157e308)
+			die(source_where(ln, col), "error: integer literal " \
 				"out of range: beyond the largest double, about 1.8e308")
 		pt_kind = 4
-		pt_val = value_encode("n", tok_text)
+		pt_val = value_encode("n", sign tok_text)
 	} else {
 		die(source_where(tok_ln, tok_col),
 			"syntax error: expected a term, found " token_desc(tok_kind, tok_text))
@@ -1012,6 +1217,13 @@ function var_slot(r, name,   s) {
 
 function comparator_p(k) {
 	return k == "=" || k == "!=" || k == "<" || k == "<=" || k == ">" || k == ">="
+}
+
+# An arithmetic operator after an operand.  mod is one only there, so it
+# stays usable as a symbol and as a predicate name.
+function operator_p(kind, text) {
+	return kind == "+" || kind == "-" || kind == "*" || kind == "/" ||
+		(kind == "IDENT" && text == "mod")
 }
 
 function expect(kind, what) {
@@ -1093,15 +1305,32 @@ function check_rule_safety(r,   bound, i, k, kind) {
 
 function check_bound_terms(r, i, bound, what,   k, s) {
 	for (k = 1; k <= rule_lit_arity[r, i]; k++) {
-		if (term_kind[r, i, k] != 1 || term_wild(r, i, k))
-			continue
-		s = term_val[r, i, k]
-		if (s in bound)
+		s = operand_first_unbound(r, i, k, bound)
+		if (s == 0)
 			continue
 		die(source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
 			"error: unsafe " rule_noun(r) ": variable '" var_display(r, s) \
 			"' in " what " is not bound by a positive body literal")
 	}
+}
+
+# The first slot of argument or operand k of literal i, in source order,
+# that is not in bound, or 0.  A negation's _ needs no binding (term_wild),
+# and an expression's postfix steps keep its variables in source order.
+function operand_first_unbound(r, i, k, bound,   e, j, s) {
+	if (term_kind[r, i, k] == 1) {
+		s = term_val[r, i, k]
+		if (term_wild(r, i, k) || (s in bound))
+			return 0
+		return s
+	}
+	if (term_kind[r, i, k] != 5)
+		return 0
+	e = term_val[r, i, k]
+	for (j = 1; j <= expr_n[e]; j++)
+		if (expr_op[e, j] == "v" && !(expr_arg[e, j] in bound))
+			return expr_arg[e, j]
+	return 0
 }
 
 # The _ of a negated atom.  The atom asks whether any row matches its other
@@ -1359,11 +1588,12 @@ function pred_where(p,   r) {
 # what the differential dump compares.
 
 function evaluate(   s) {
-	for (s = 0; s <= max_stratum; s++)
+	for (s = 0; s <= max_stratum; s++) {
 		if (opt_mode == "naive")
 			eval_naive(s)
 		else
 			eval_semi(s)
+	}
 }
 
 # Rules are selected by the stratum of their head, and that is what freezes
@@ -1523,8 +1753,19 @@ function eval_rule(r, d,   n) {
 # of the order it is written in, so a source
 # may legally write "not penguin(X), bird(X)" and the negation has to end up
 # after the literal that binds X.
-function plan_rule(r, d,   n, np, i, best, best_bound, best_size, nb, size) {
+#
+# A literal that can fail -- a comparison with an operator in it -- is left
+# out of that ordering and runs after every other literal, the fallible ones
+# in the order they are written.  The bindings that reach it are then the
+# complete ones that pass every test that cannot fail, whatever order the
+# rest took, and both engines visit every such binding of the finished
+# relations, so a run fails under one engine exactly when it fails under the
+# other, though not always at the same binding.  The price is that such a
+# literal never prunes a scan early.
+function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
+    size) {
 	n = rule_body_n[r]
+	n1 = n - rule_fallible_n[r]
 	array_clear(plan_done)
 	array_clear(plan_bound)
 	np = 0
@@ -1538,7 +1779,7 @@ function plan_rule(r, d,   n, np, i, best, best_bound, best_size, nb, size) {
 		plan_done[d] = 1
 		plan_mark(r, d)
 	}
-	while (np < n) {
+	while (np < n1) {
 		# A comparison or negation whose variables are all bound (a
 		# negation's _ needs no binding) binds nothing further and can
 		# only cut the search, so it is worth more than any remaining
@@ -1546,7 +1787,7 @@ function plan_rule(r, d,   n, np, i, best, best_bound, best_size, nb, size) {
 		best = 0
 		for (i = 1; i <= n; i++)
 			if (!(i in plan_done) && rule_lit_kind[r, i] != 1 &&
-			    plan_ready(r, i)) {
+			    !((r, i) in lit_fallible) && plan_ready(r, i)) {
 				best = i
 				break
 			}
@@ -1576,7 +1817,7 @@ function plan_rule(r, d,   n, np, i, best, best_bound, best_size, nb, size) {
 		# silently dropping a filter should that ever stop holding.
 		if (best == 0)
 			for (i = 1; i <= n; i++)
-				if (!(i in plan_done)) {
+				if (!(i in plan_done) && !((r, i) in lit_fallible)) {
 					best = i
 					break
 				}
@@ -1585,6 +1826,9 @@ function plan_rule(r, d,   n, np, i, best, best_bound, best_size, nb, size) {
 		plan_done[best] = 1
 		plan_mark(r, best)
 	}
+	for (i = 1; i <= n; i++)
+		if ((r, i) in lit_fallible)
+			plan[++np] = i
 	return n
 }
 
@@ -1879,12 +2123,13 @@ function source_tuple(source, p, k) {
 
 # = and != compare encoded values, so foo, "foo" and 42 are three distinct
 # values.  <, <=, > and >= order any two values by value_cmp(), the order -s
-# sorts by, so an ordering never fails: if it could, whether a run failed
-# would depend on which bindings the engine happened to reach it with, and
-# -D semi and -D naive reach it with different ones.
+# sorts by, so an ordering never fails.  If it could, a comparison of lone
+# terms would have to wait for the end of the plan like an expression does
+# (see plan_rule), or whether a run failed would depend on which partial
+# bindings the engine happened to reach it with.  Only arithmetic fails.
 function eval_compare(r, i,   op, a, b, order) {
-	a = lit_value(r, i, 1)
-	b = lit_value(r, i, 2)
+	a = operand_value(r, i, 1)
+	b = operand_value(r, i, 2)
 	op = rule_lit_op[r, i]
 	if (op == "=")
 		return a == b
@@ -1906,6 +2151,13 @@ function lit_value(r, i, k) {
 	if (term_kind[r, i, k] == 1)
 		return bind_val[term_val[r, i, k]]
 	return term_val[r, i, k]
+}
+
+# Operand k of comparison i: a lone term's value, or its expression's.
+function operand_value(r, i, k) {
+	if (term_kind[r, i, k] == 5)
+		return expr_eval(term_val[r, i, k])
+	return lit_value(r, i, k)
 }
 
 function head_value(r, k) {
@@ -1936,6 +2188,96 @@ function emit_head(r,   p, n, k, t, argv) {
 	}
 }
 
+# ------------------------------------------------------------ arithmetic ---
+#
+# Integers are doubles, and arithmetic is exact because every operand and
+# every result stays within +/-(2^53 - 1) (int_exact).  + - and * take the
+# double result, which IEEE arithmetic rounds correctly, so within that range
+# it is the exact one, and beyond it the check fires.  / truncates toward
+# zero through int(), which POSIX defines as truncation; a quotient of two
+# such integers that is not itself an integer lies at least 1/|b| from the
+# nearest integer, further than the double's rounding error, so int() of the
+# computed quotient is the exact one.  mod is a - b * (a / b), all exact, so
+# it takes the sign of the dividend; no awk's % is involved.  Adding 0 turns
+# the -0 of 0 / -5 or -(0) into 0.
+
+# The value of expression e for the current binding, as an encoded integer;
+# a failure stops the run at the operator that failed.  Each step pushes at
+# most one value, so the stack never holds more than expr_n[e] of them.
+function expr_eval(e,   stack, depth, j, op, a, b) {
+	depth = 0
+	for (j = 1; j <= expr_n[e]; j++) {
+		op = expr_op[e, j]
+		if (op == "v") {
+			stack[++depth] = bind_val[expr_arg[e, j]]
+			continue
+		}
+		if (op == "c") {
+			stack[++depth] = expr_arg[e, j]
+			continue
+		}
+		if (op == "neg") {
+			a = arith_operand(e, j, stack[depth], "-")
+			stack[depth] = value_encode("n", -a + 0)
+			continue
+		}
+		a = arith_operand(e, j, stack[depth - 1], op)
+		b = arith_operand(e, j, stack[depth], op)
+		a = arith_apply(e, j, op, a, b)
+		stack[--depth] = value_encode("n", a)
+	}
+	return stack[1]
+}
+
+# The number an encoded operand of op holds, or a failure when it is not an
+# integer arithmetic may take: a symbol or a string from the data, or a
+# number from the data beyond the exact range.
+function arith_operand(e, j, v, op,   x) {
+	if (substr(v, 1, 1) != "n")
+		fail(e, j, "operand of '" op "' is the " value_noun(v))
+	x = substr(v, 3) + 0
+	if (!int_exact(x))
+		fail(e, j, "operand of '" op "' is " number_text(x) \
+			", outside the exact integer range")
+	return x
+}
+
+# a op b for two exact integers, or a failure.
+function arith_apply(e, j, op, a, b,   q, x) {
+	if (op == "/" || op == "mod") {
+		if (b == 0)
+			fail(e, j, "division by zero: " number_text(a) " " op " " \
+				number_text(b))
+		q = int(a / b)
+		if (op == "/")
+			return q + 0
+		return (a - b * q) + 0
+	}
+	if (op == "+")
+		x = a + b
+	else if (op == "-")
+		x = a - b
+	else
+		x = a * b
+	if (!int_exact(x))
+		fail(e, j, "integer overflow: " number_text(a) " " op " " \
+			number_text(b))
+	return x + 0
+}
+
+# -------------------------------------------------------------- failures ---
+#
+# A failure stops the run at the first binding that fails, like any other
+# error, at the operator that failed: step j of expression e.  Both engines fail on the same programs,
+# because a fallible literal runs last in its body (see plan_rule), but they
+# reach bindings in different orders, so when several bindings fail, which
+# one is reported may depend on the engine and on -I.
+
+function fail(e, j, msg) {
+	die(source_where(expr_line[e, j], expr_col[e, j]),
+	    "error: " msg)
+}
+
 # ----------------------------------------------------------- constraints ---
 #
 # Constraints run after the last stratum and before any query, so a violated
@@ -1948,7 +2290,8 @@ function emit_head(r,   p, n, k, t, argv) {
 
 # Returns the number of violations; END turns any into status 1 after
 # skipping the queries, and still prints the dump and the statistics, since
-# evaluation did finish.
+# evaluation did finish.  Arithmetic that fails in a constraint's body stops
+# the run there, like any other failure.
 function run_constraints(   c, violations) {
 	violations = 0
 	for (c = 1; c <= constraint_n; c++)
@@ -2021,7 +2364,21 @@ function run_queries(   q) {
 # relation.
 function row_print(line) {
 	if (!opt_dump && !opt_quiet)
-		print line
+		output_add(line)
+}
+
+# Standard output is all or nothing.  Rows and the dump are only collected
+# here, and output_write(), the one writer of standard output, prints them as
+# END's last step, so that a run stopped by an error or a failure in a later
+# query writes no row at all.  The cost is that output does not stream: it is
+# held in memory until the run is done.
+function output_add(line) {
+	out_line[++out_n] = line
+}
+
+function output_write(   j) {
+	for (j = 1; j <= out_n; j++)
+		print out_line[j]
 }
 
 function query_run(r,   i) {
@@ -2077,8 +2434,12 @@ function query_find(r, keep,   n) {
 # symbol and a string can print alike in text format and are still distinct.
 function query_emit(r,   k, n, key, row) {
 	query_rows++
+	# A ground query stops at its first row, unless arithmetic in it may
+	# fail: which bindings an engine meets before that row depends on the
+	# order it stored the rows in, and so would whether the run fails.
 	if (query_ground) {
-		join_stop = 1
+		if (rule_fallible_n[r] == 0)
+			join_stop = 1
 		return
 	}
 	n = rule_head_arity[r]
@@ -2394,7 +2755,7 @@ function dump_relations(   p, k, a, t, line, n, i) {
 	}
 	rows_sort(n, 1)
 	for (i = 1; i <= n; i++)
-		print sort_key[sort_order[i], 1]
+		output_add(sort_key[sort_order[i], 1])
 	sort_clear()
 }
 

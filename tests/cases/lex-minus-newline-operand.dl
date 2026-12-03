@@ -1,0 +1,5 @@
+% In an expression, a "-" with its operand on the next line is unary minus,
+% so the line break still negates.
+n(-3).
+n(X), X = -
+3 + 0?

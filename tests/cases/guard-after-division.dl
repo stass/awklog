@@ -1,0 +1,8 @@
+% A comparison without an operator runs as soon as its variables are bound,
+% and before any literal with one, wherever it is written: D != 0 guards the
+% division written before it.
+ratio(10, 0).
+ratio(10, 2).
+ratio(9, 3).
+high(N, D) :- ratio(N, D), N / D > 3, D != 0.
+high(N, D)?
