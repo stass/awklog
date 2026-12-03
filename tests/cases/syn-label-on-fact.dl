@@ -1,0 +1,5 @@
+% A label names a constraint, not a fact, and that is the error even when
+% another constraint already has the label.
+task(build).
+done :: :- task(deploy).
+done :: task(test).

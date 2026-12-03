@@ -1,0 +1,6 @@
+% A diagnostic about a labelled constraint names it by its label.  An unsafe
+% variable is still reported at the literal that holds it.
+task(build).
+lead(build, ann).
+has_lead ::
+	:- task(T), not lead(T, P).

@@ -1,0 +1,5 @@
+% A violation is reported at the label, also when ":-" starts on the next
+% line.
+task(build).
+  built ::
+	:- task(T).

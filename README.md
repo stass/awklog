@@ -153,6 +153,7 @@ urgent(X) :- unfinished(X), priority(X, P), P >= 10.
 
 % Constraints: a rule with no head, whose body must never hold.
 :- status(X, S), S != todo, S != done.
+known_deps :: :- depends(_, Y), not status(Y, _).    % one with a label
 
 % Queries.
 ready(X)?                           % one column per named variable
@@ -166,7 +167,7 @@ lowercase ASCII letter, variables with an uppercase one; after the first
 letter, both may use `A-Z a-z 0-9 _`.
 
 **`not` is a reserved word.** It introduces a negated literal, so there can be
-no predicate or symbol called `not`.
+no predicate, symbol or label called `not`.
 
 **Values** come in three types:
 
@@ -198,6 +199,17 @@ arithmetic: `-` is only ever the sign of an integer literal.
 **Constraints** use the headless spelling of answer set programming (clingo,
 DLV): `:- body.` states that the body must have no match. It is not
 Prolog's `:- goal.`, a directive run at load time; awklog has no directives.
+
+**Labels.** A constraint may be named by a label before its `:-`:
+`known_deps :: :- depends(_, Y), not status(Y, _).` The label is then part of
+every violation the constraint reports (see
+[Diagnostics](#diagnostics-and-exit-status)), a name that stays the same when
+edits move the constraint to another line; an error found in the
+constraint before it runs, such as `unsafe constraint known_deps: ...`,
+names it too. A label is a name that starts with a lowercase letter, like a
+predicate name, but has a namespace of its own, so it may equal one. No two
+constraints in a program may share a label. A label may stand only before
+`:-`: one on a fact, rule or query is a syntax error.
 
 ## Semantics
 
@@ -405,12 +417,15 @@ rules.dl:4:1: error: predicate eror/1 is derived but never used
 **A violated constraint** is reported once per violating row, at the
 constraint's location, with its named variables in order of first appearance
 and their values written as the text format writes them. A constraint with
-no named variables says only that it is violated:
+no named variables says only that it is violated. A labelled constraint has
+its label after the word `constraint`, and its location is the label's:
 
 ```text
 checks.dl:12:1: error: constraint violated: X=planner, S=blocked
 checks.dl:12:1: error: constraint violated: X=storage, S="on hold"
 checks.dl:15:1: error: constraint violated
+checks.dl:17:1: error: constraint has_lead violated: T=deploy
+checks.dl:18:1: error: constraint no_orphans violated
 ```
 
 Here, unlike every other error, the first violation does not stop the run. A
@@ -532,7 +547,8 @@ with the file and line number each came from. All the real work happens in
 
 1. **Lex and parse.** A hand-written lexer walks a (line, column) cursor over
    the saved lines, so every token knows its `file:line:column` for free. The
-   parser is recursive descent with one token of lookahead. Facts, rules,
+   parser is recursive descent with one token of lookahead, and a second only
+   to tell whether a statement starts with a label. Facts, rules,
    queries and constraints all become *rules*: a fact is a rule with an empty
    body, a query is a rule whose head is its list of named variables, and a
    constraint is a query whose rows are violations. Everything gets an

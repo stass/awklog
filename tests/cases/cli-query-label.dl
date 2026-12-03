@@ -1,0 +1,3 @@
+% -q takes queries only, and a labelled constraint is no more one than a
+% plain constraint is.
+task(build).

@@ -1,0 +1,9 @@
+% A label names a constraint in each of its violations, after the word
+% "constraint"; one with no label keeps the plain wording.  Labels have a
+% namespace of their own, so one may equal a predicate name.
+task(build). task(deploy). task(test).
+lead(build, ann). lead(test, ann). lead(test, bob).
+has_lead :: :- task(T), not lead(T, _).
+no_deploy :: :- task(deploy).
+lead :: :- lead(T, A), lead(T, B), A < B.
+:- lead(T, ann), T != build.

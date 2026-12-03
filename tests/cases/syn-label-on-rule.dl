@@ -1,0 +1,3 @@
+% A label names a constraint, not a rule.
+task(build).
+named :: done(T) :- task(T).

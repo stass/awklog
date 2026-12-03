@@ -1,0 +1,4 @@
+% "::" is one token, taken before ":-" and with no space needed around it:
+% here a label runs straight into the ":-" of its constraint.
+task(build).
+built:::-task(T).

@@ -1,0 +1,3 @@
+% "not" is a reserved word, so it cannot be a label either.
+task(build).
+not :: :- task(deploy).

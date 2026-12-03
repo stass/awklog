@@ -1,0 +1,4 @@
+label-print.dl:6:1: error: constraint has_lead violated: T=deploy
+label-print.dl:7:1: error: constraint no_deploy violated
+label-print.dl:8:1: error: constraint lead violated: T=test, A=ann, B=bob
+label-print.dl:9:1: error: constraint violated: T=test

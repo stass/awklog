@@ -324,8 +324,8 @@ function source_add_query(text,   parts, i, n, start) {
 # lines because the scanner walks through line ends transparently.
 #
 # Token kinds are IDENT, VAR, ANON, INT, STR, not, EOF and the punctuation
-# spelled as itself ("(", ")", ",", ".", "?", ":-", "=", "!=", "<", "<=", ">",
-# ">="), so a diagnostic can name a token without a translation table.
+# spelled as itself ("(", ")", ",", ".", "?", ":-", "::", "=", "!=", "<", "<=",
+# ">", ">="), so a diagnostic can name a token without a translation table.
 
 function lex_start(i) {
 	lex_i = i
@@ -360,6 +360,34 @@ function lex_peek() {
 		have_peek = 1
 	}
 	return pk_kind
+}
+
+# The kind of the token after the lookahead, for the one place the grammar
+# needs two: whether a statement begins with a label, "name ::".  The scanner
+# is a function of the cursor alone, so it runs ahead and the cursor and the
+# lookahead slot are put back afterwards.  A lexical error in that second
+# token stops the run here rather than in the parser a step later, with the
+# same message, since the parser scans that token next either way.
+function lex_peek2(   i, col, end_ln, end_col, kind, text, ln, pcol, kind2) {
+	lex_peek()
+	i = lex_i
+	col = lex_col
+	end_ln = lex_end_ln
+	end_col = lex_end_col
+	kind = pk_kind
+	text = pk_text
+	ln = pk_ln
+	pcol = pk_col
+	kind2 = lex_scan()
+	lex_i = i
+	lex_col = col
+	lex_end_ln = end_ln
+	lex_end_col = end_col
+	pk_kind = kind
+	pk_text = text
+	pk_ln = ln
+	pk_col = pcol
+	return kind2
 }
 
 # Whitespace and %-comments are skipped between tokens, so a % inside a string
@@ -423,9 +451,10 @@ function lex_scan(   line, c, n, span, two) {
 		return pk_kind = "INT"
 	}
 
-	# Two-byte operators first, so that "<=" is not read as "<" then "=".
+	# Two-byte tokens first, so that "<=" is not read as "<" then "=".
 	two = substr(line, lex_col, 2)
-	if (two == ":-" || two == "!=" || two == "<=" || two == ">=") {
+	if (two == ":-" || two == "::" || two == "!=" || two == "<=" ||
+	    two == ">=") {
 		lex_col += 2
 		return pk_kind = two
 	}
@@ -433,8 +462,10 @@ function lex_scan(   line, c, n, span, two) {
 		lex_col++
 		return pk_kind = c
 	}
-	if (c == ":" || c == "!")
-		lex_error(lex_i, lex_col, "expected '" c (c == ":" ? "-" : "=") "'")
+	if (c == ":")
+		lex_error(lex_i, lex_col, "expected ':-' or '::'")
+	if (c == "!")
+		lex_error(lex_i, lex_col, "expected '!='")
 	lex_error(lex_i, lex_col, "unexpected character '" c "'")
 }
 
@@ -638,7 +669,8 @@ function tuple_add(p, n, argv,   key, t, k, j) {
 
 # ---------------------------------------------------------------- parser ---
 #
-# Recursive descent with one token of lookahead.  Facts, rules, queries and
+# Recursive descent with one token of lookahead, and a second only to see
+# whether a statement starts with a label.  Facts, rules, queries and
 # constraints all become rules: a fact is a rule with an empty body, a query
 # is a rule whose synthetic head carries its named variables in order of
 # first appearance, and a constraint is a query whose rows are violations.
@@ -667,12 +699,61 @@ function parse_program(query_only) {
 		parse_statement(query_only)
 }
 
-function parse_statement(query_only,   r, k, n) {
-	if (lex_peek() == ":-") {
-		parse_constraint(query_only)
-		return
-	}
+function parse_statement(query_only,   r) {
 	r = rule_new(pk_ln, pk_col)
+	parse_label(r)
+	if (lex_peek() == ":-")
+		parse_constraint(r)
+	else
+		parse_headed(r)
+	if (rule_label[r] != "" && !rule_is_constraint[r])
+		die(source_where(rule_line[r], rule_col[r]),
+			"syntax error: a label names a constraint")
+	if (query_only && (!rule_is_query[r] || rule_is_constraint[r]))
+		die(source_where(rule_line[r], rule_col[r]),
+			"error: only queries may be given with -q")
+	if (rule_label[r] != "") {
+		if (rule_label[r] in label_rule)
+			die(source_where(rule_line[r], rule_col[r]),
+				"error: label " rule_label[r] " is used twice")
+		label_rule[rule_label[r]] = r
+	}
+	# What the statement defines is recorded once it is known to be one
+	# this caller accepts: -q rejects a fact or a rule only after parsing
+	# the whole thing, and marking its predicate as defined on the way
+	# through would silence an undefined warning that belongs elsewhere.
+	if (rule_is_query[r])
+		return
+	if (rule_is_fact[r])
+		pred_has_fact[rule_head_pred[r]] = 1
+	else {
+		pred_has_rule[rule_head_pred[r]] = 1
+		stat_rules++
+	}
+}
+
+# label := name "::"
+#
+# A label names a constraint, so that its violations carry a name that stays
+# the same when edits move the statement.  Labels have a namespace of their
+# own: one may equal a predicate name, but no two constraints share one.
+# The label is parsed before what follows it is known, so the caller checks
+# it once the statement is: it refuses one on anything but a constraint, and
+# only then one that another constraint already has.
+function parse_label(r) {
+	if (lex_peek() == "not" && lex_peek2() == "::")
+		die(source_where(pk_ln, pk_col), "syntax error: 'not' is " \
+			"a reserved word and cannot be a label")
+	if (lex_peek() != "IDENT" || lex_peek2() != "::")
+		return
+	rule_label[r] = pk_text
+	lex_next()
+	lex_next()
+}
+
+# A statement that starts with a literal: a fact, a rule or a query, told
+# apart by what follows the first literal.
+function parse_headed(r,   k, n) {
 	parse_literal(r, 1)
 	k = lex_peek()
 	if (k == ":-") {
@@ -708,24 +789,9 @@ function parse_statement(query_only,   r, k, n) {
 		die(source_where(pk_ln, pk_col), "syntax error: expected ':-', '.' " \
 			"or '?', found " token_desc(pk_kind, pk_text))
 	}
-	if (query_only && !rule_is_query[r])
-		die(source_where(rule_line[r], rule_col[r]),
-			"error: only queries may be given with -q")
-	# What the statement defines is recorded once it is known to be one
-	# this caller accepts: -q rejects a fact or a rule only after parsing
-	# the whole thing, and marking its predicate as defined on the way
-	# through would silence an undefined warning that belongs elsewhere.
-	if (rule_is_query[r])
-		return
-	if (rule_is_fact[r])
-		pred_has_fact[rule_head_pred[r]] = 1
-	else {
-		pred_has_rule[rule_head_pred[r]] = 1
-		stat_rules++
-	}
 }
 
-# constraint := ":-" body "."
+# constraint := [label] ":-" body "."
 #
 # A rule with no head is an integrity constraint: its body must never hold,
 # and each row that satisfies it is a violation.  It is parsed as a query --
@@ -735,14 +801,10 @@ function parse_statement(query_only,   r, k, n) {
 # to define nothing (the dependency graph, the strata, the unused-predicate
 # check) takes a constraint the same way without knowing about it, and its
 # body literals count as uses, as a query's do.
-function parse_constraint(query_only,   r) {
-	r = rule_new(pk_ln, pk_col)
+function parse_constraint(r) {
 	lex_next()
 	rule_body_n[r] = parse_body(r)
 	expect(".", "'.'")
-	if (query_only)
-		die(source_where(rule_line[r], rule_col[r]),
-			"error: only queries may be given with -q")
 	rule_is_query[r] = 1
 	rule_is_constraint[r] = 1
 	rule_query_head(r)
@@ -776,6 +838,7 @@ function rule_new(ln, col,   r) {
 	rule_is_fact[r] = 0
 	rule_is_query[r] = 0
 	rule_is_constraint[r] = 0
+	rule_label[r] = ""
 	return r
 }
 
@@ -1127,9 +1190,11 @@ function check_unused(   r, i, p, read, reported) {
 	}
 }
 
+# How a statement is named in a diagnostic.  A labelled constraint is named
+# by its label, as in its violations.
 function rule_noun(r) {
 	if (rule_is_constraint[r])
-		return "constraint"
+		return "constraint" (rule_label[r] != "" ? " " rule_label[r] : "")
 	return rule_is_query[r] ? "query" : "rule"
 }
 
@@ -1895,27 +1960,36 @@ function run_constraints(   c, violations) {
 # were.  The rows come out in the typed order of -s, so the report is the same
 # under both engines and every awk.  A constraint with no named variables
 # has at most one row and says only that it is violated.
-function constraint_check(r,   where, width, rows, i, k, line) {
+function constraint_check(r,   rows, i) {
 	query_find(r, 1)
-	where = source_where(rule_line[r], rule_col[r])
 	if (query_ground) {
 		if (query_rows > 0)
-			stderr_line(where ": error: constraint violated")
+			violation_print(r, 0)
 		return query_rows > 0
 	}
-	width = rule_head_arity[r]
-	rows_sort(found_n, width)
-	for (i = 1; i <= found_n; i++) {
-		line = where ": error: constraint violated: "
-		for (k = 1; k <= width; k++)
-			line = line (k > 1 ? ", " : "") \
-				rule_var_name[r, rule_head_val[r, k]] "=" \
-				format_value(found_val[sort_order[i], k])
-		stderr_line(line)
-	}
+	rows_sort(found_n, rule_head_arity[r])
+	for (i = 1; i <= found_n; i++)
+		violation_print(r, sort_order[i])
 	rows = found_n
 	found_clear()
 	return rows
+}
+
+# One violation of constraint r, by found row id (0 for a constraint with no
+# named variables): "constraint violated: X=1, Y=2", with the label after
+# "constraint" when there is one, so that a single pattern finds both.
+function violation_print(r, id,   line, sep, k) {
+	line = "constraint"
+	if (rule_label[r] != "")
+		line = line " " rule_label[r]
+	line = line " violated"
+	sep = ": "
+	for (k = 1; k <= rule_head_arity[r]; k++) {
+		line = line sep rule_var_name[r, rule_head_val[r, k]] "=" \
+			format_value(found_val[id, k])
+		sep = ", "
+	}
+	stderr_line(source_where(rule_line[r], rule_col[r]) ": error: " line)
 }
 
 # --------------------------------------------------------------- queries ---

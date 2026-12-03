@@ -1,0 +1,3 @@
+% A label names a constraint, not a query.
+task(build).
+named :: task(T)?

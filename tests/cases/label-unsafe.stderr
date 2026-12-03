@@ -1,0 +1,1 @@
+label-unsafe.dl:6:18: error: unsafe constraint has_lead: variable 'P' in 'not lead/2' is not bound by a positive body literal

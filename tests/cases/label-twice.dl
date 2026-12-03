@@ -1,0 +1,4 @@
+% No two constraints share a label.
+task(build).
+done :: :- task(deploy).
+done :: :- task(T), T != build.
