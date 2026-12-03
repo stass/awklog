@@ -1,0 +1,4 @@
+% _ has no value, so it cannot be an argument.
+word(abc).
+p(K) :- word(_), K = length(_).
+p(K)?

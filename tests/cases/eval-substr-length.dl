@@ -1,0 +1,4 @@
+% The length of substr must be an integer; a string of digits is not one.
+size("2").
+s(S) :- size(N), S = substr("hello", 1, N).
+s(S)?

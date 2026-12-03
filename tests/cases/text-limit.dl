@@ -1,0 +1,6 @@
+% A computed string may hold at most 65536 bytes.  Doubling a string from 2
+% bytes reaches 65536 in 15 steps, and the 16th fails at its call.
+s("ab").
+s(Y) :- s(X), length(X) < 1000000, Y = cat(X, X).
+big(K) :- s(X), K = length(X).
+big(K)?

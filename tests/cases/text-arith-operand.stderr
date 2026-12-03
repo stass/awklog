@@ -1,0 +1,1 @@
+text-arith-operand.dl:4:31: error: operand of '+' is the string "ABC"

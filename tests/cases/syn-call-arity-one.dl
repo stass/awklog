@@ -1,0 +1,3 @@
+% length takes one argument.
+p(K) :- K = length("a", "b").
+p(K)?

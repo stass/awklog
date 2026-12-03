@@ -209,8 +209,9 @@ byte, even in a comment (see [Diagnostics](#diagnostics-and-exit-status)).
 `pair(_, _)` matches any pair, not only pairs of equal values.
 
 **Comparisons** are `=`, `!=`, `<`, `<=`, `>` and `>=`. Either operand may
-be an integer expression: `+`, `-`, `*`, `/`, `mod`, unary `-` and
-parentheses, as in `N < M * 2` or `X mod 2 = 0`. Unary minus binds tightest,
+be an expression: integer arithmetic with `+`, `-`, `*`, `/`, `mod`, unary
+`-` and parentheses, as in `N < M * 2` or `X mod 2 = 0`, and calls of the
+text functions below. Unary minus binds tightest,
 then `*`, `/` and `mod`, then `+` and `-`, all left-associative. `/`
 truncates toward zero and `mod` takes the sign of the dividend: `-7 / 2` is
 `-3` and `-7 mod 2` is `-1`. `mod` is an operator only directly after an
@@ -221,12 +222,56 @@ line with only spaces and tabs between, is that integer's sign: `-42` and
 `- 42` are the same constant, and `X > -1` compares two plain terms. A line
 break or a comment between the two is a syntax error in a fact or an atom.
 After an operand, `-` subtracts, so `X-1` is `X - 1`. Expressions stand only
-in comparisons: facts, heads and the arguments of atoms hold plain terms. A
-`_` cannot be an operand, and neither can a symbol, a string or an integer
-constant beyond 2⁵³ − 1 in magnitude, which is an error where it is written
-(`symbol foo cannot be an operand of '+'`). An `=` with an unbound
+in comparisons: facts, heads and the arguments of atoms hold plain terms
+(`an atom's arguments are terms`). A `_` cannot be an operand, and neither
+can a symbol, a string or an integer constant beyond 2⁵³ − 1 in magnitude,
+which is an error where it is written (`symbol foo cannot be an operand of
+'+'`). An `=` with an unbound
 variable on one side assigns it (see Semantics below); every other
 comparison only tests.
+
+**Text functions.** An expression may also call a function on the text of
+a value: a string's bytes, a symbol's spelling, or an integer's digits.
+
+| call | result |
+|---|---|
+| `cat(A, B, ...)` | the string of its arguments' texts joined; one argument or more |
+| `length(A)` | the integer number of bytes in A's text |
+| `upper(A)`, `lower(A)` | the string of A's text with the ASCII letters changed case; every other byte is kept |
+| `substr(A, P, N)` | the string of the bytes of A's text at positions `P` to `P + N - 1` (the first byte is position 1) that exist: `substr("hello", 4, 10)` is `"lo"`, and a range wholly outside the text is `""` |
+| `index(A, B)` | the integer position of the first B's text in A's text, `0` if absent, `1` if B's text is empty |
+| `min(A, B)`, `max(A, B)` | the lesser or greater of two values by the order comparisons use (see Semantics); either may be of any type |
+
+```prolog
+full(P, N) :- person(P, First, Last), N = cat(First, " ", Last).
+short(W) :- word(W), length(W) <= 3.
+setting(K, V) :- line(S), I = index(S, "="), I > 0,
+    K = substr(S, 1, I - 1), V = substr(S, I + 1, length(S) - I).
+```
+
+The last rule splits `"port=8080"` into the strings `"port"` and `"8080"`.
+A result of `cat`, `upper`, `lower` or `substr` is always a string, never
+the symbol or integer its text spells: `cat(1, 2)` is `"12"`, not `12`.
+
+`length`, `substr` and `index` count **bytes, not characters**. In UTF-8,
+`"é"` is two bytes, so `length("café")` is `5`, `index("café", "é")` is `4`,
+and `substr("café", 1, 4)` keeps only the first byte of the `é`, a string
+that is no longer valid UTF-8. `upper("café")` is `"CAFé"`.
+
+`substr`'s position and length must be integers. Anything else stops the run
+where the call is written, as an arithmetic failure does:
+`position of substr is the symbol first`. Every other argument may be any
+value, so no other call fails, except one whose result would be longer than
+65,536 bytes: `string longer than 65536 bytes`. Calls nest like
+parentheses, toward the same depth limit (see [Limits](#limits)), and a `_`
+cannot be an argument. Calling a function with the wrong number of
+arguments (`substr takes 3 arguments, not 2`), or a name that is no
+function (`unknown function 'reverse'`), is a syntax error.
+
+The function names are not reserved. A literal that begins with one and
+`(` is a call only when a comparator or an operator follows the closing
+parenthesis, so `length(a, 4).` is a fact and `length(W, N)` an atom, while
+`length(S) > 3` is a call. `not` takes an atom, never a call.
 
 **Constraints** use the headless spelling of answer set programming (clingo,
 DLV): `:- body.` states that the body must have no match. It is not
@@ -303,13 +348,17 @@ rules in a file, and of literals in a body, does not change the result.
   integer within ±(2⁵³ − 1), where every result is exact (see
   [Numbers](#numbers)). A step fails on an operand that is not such an
   integer (a symbol or a string from the data, say), on a result beyond that
-  range, and on a zero divisor. The first failure stops the run, reported
-  at the operator that failed (see
+  range, and on a zero divisor. A text function fails only as described
+  under [The language](#the-language): `substr` on a position or length
+  that is no such integer, and `cat`, `upper`, `lower` or `substr` on a
+  result longer than 65,536 bytes. The first failure stops the run,
+  reported at the operator or call that failed (see
   [Diagnostics](#diagnostics-and-exit-status)). A comparison without an
-  operator never fails, and it runs as soon as its variables are bound,
-  before every comparison with one, wherever it is written: so in
+  operator or a call never fails, and it runs as soon as its variables are
+  bound, before every comparison with one, wherever it is written: so in
   `ratio(N, D), N / D > 3, D != 0` the guard `D != 0` keeps the zero
-  divisor away from the division. Comparisons with an operator run last: each
+  divisor away from the division. Comparisons with an operator or a call
+  run last: each
   time, the first one written whose inputs are bound runs next, so one of
   them guards another only when it runs first. A guard over a variable an assignment computes runs as
   soon as that assignment has, so in `r(N, M), Q = N / D, D != 0, D = M - 1`
@@ -328,7 +377,7 @@ rules in a file, and of literals in a body, does not change the result.
   quietly drop the check the rule was written to be.
 - **Constraints** run once every stratum is complete, before any query. A
   row that satisfies a constraint's body is a violation; a binding whose
-  arithmetic fails is not one, but stops the run as a failure. Every
+  expression fails is not one, but stops the run as a failure. Every
   violation is reported on standard error (see
   [Diagnostics](#diagnostics-and-exit-status)), and once all constraints
   have run the program exits with status 1 without printing any query
@@ -515,10 +564,10 @@ order `-s` sorts by), and then the run exits with status 1 without printing
 any query result. `-W` does not change this; a violation is an error
 already.
 
-**An evaluation failure** is reported at the operator that failed, with the
-operands that failed it, and like any other error the first one stops the
-run: no later binding, stratum, constraint or query runs, and nothing is
-printed on standard output. Whether a program fails does not depend on the
+**An evaluation failure** is reported at the operator or call that failed,
+with the operands that failed it, and like any other error the first one
+stops the run: no later binding, stratum, constraint or query runs, and
+nothing is printed on standard output. Whether a program fails does not depend on the
 evaluator (`-D`) or on `-I`, but when several bindings would fail, which one
 is met first, and so reported, may:
 
@@ -530,7 +579,7 @@ prices.dl:9:18: error: operand of '*' is the symbol foo
 |---|---|
 | 0 | success, including a run that printed warnings without `-W` |
 | 1 | an error in the program or a query: syntax, safety or stratification; a violated constraint; a failed evaluation; a crossed [limit](#limits); with `-W`, also any warning |
-| 2 | a usage error: an unknown option, format or mode, a limit that is not a number in its range, a locale that changes how awk counts, orders or prints, or an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
+| 2 | a usage error: an unknown option, format or mode, a limit that is not a number in its range, a locale that changes how awk counts, orders or prints, or maps case for a program that calls `upper` or `lower`, or an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
 
 ## Running awklog.awk directly
 
@@ -570,7 +619,12 @@ gawk would print an integer of 2^53 or more with the decimal comma of an
 before it reads anything, and if that awk does any of this it stops with
 `awklog: the locale changes how awk counts, orders or prints; run with
 LC_ALL=C` and status 2. An awk that behaves as in the C locale anyway, as
-mawk does under any UTF-8 locale, runs as usual. That is why the commands
+mawk does under any UTF-8 locale, runs as usual. A program that calls
+`upper` or `lower` also needs `toupper()` and `tolower()` to change the
+ASCII letters alone; a locale whose case mapping changes other bytes (a
+Latin-9 one, or on some hosts a UTF-8 one under mawk) is refused when the
+program is read, with `awklog: the locale maps the case of bytes other than
+ASCII letters; run with LC_ALL=C` and status 2. That is why the commands
 above set `LC_ALL=C`. A file operand awk cannot read is reported by awk
 itself, in its own words and with the name unescaped. And no file is checked
 for a NUL byte: under mawk and gawk a NUL in a string literal is still the
@@ -604,10 +658,20 @@ per row, though a single scan would have answered it.
 
 The join recurses once per body literal, so a statement (a rule body, a
 query or a constraint) holds at most 256 literals: `statement longer than 256
-literals`. An expression holds at most 128 steps, each operand and operator
-one (`expression longer than 128 steps`), and at most 32 levels of
-parentheses and unary minus (`expression nested more than 32 levels deep`).
-Each is a syntax error at the literal, step or level that is one too many.
+literals`. An expression holds at most 128 steps, each operand, operator and
+call one (`expression longer than 128 steps`), and at most 32 levels of
+parentheses, unary minus and calls (`expression nested more than 32 levels
+deep`). Each is a syntax error at the literal, step or level that is one too
+many.
+
+A string a text function computes holds at most 65,536 bytes, so that a
+rule that doubles a string each round stops within a few steps instead of
+filling memory before the byte budget below can charge it: `string longer
+than 65536 bytes`, an evaluation failure at the call. `cat` adds up its
+parts' lengths before it joins them. A name (a predicate, symbol, variable
+or label) holds at most 65,536 bytes too, a syntax error at the name (`word
+longer than 65536 bytes`). A string literal has no such cap, so a fact may
+carry a long text, and `length` reads it whole.
 
 Every table that grows with the data is charged one **cell** per entry:
 stored tuples, negation projections, the rows a query or constraint has seen
@@ -707,8 +771,12 @@ with the file and line number each came from. All the real work happens in
    parser is recursive descent with one token of lookahead, and a second only
    to tell whether a statement starts with a label and whether a literal
    that starts with a name is an atom or an operand (`foo = X`,
-   `n mod 2 = 1`). An expression is parsed into a postfix program, so
-   evaluating it is a loop over a value stack. Facts, rules,
+   `n mod 2 = 1`). A literal that starts with a function's name and `(` is
+   told apart by a scan past the parenthesized group, which stops at the
+   end of the statement or at a lexical error, left for the parser to
+   report in its turn; only those literals pay for it. An expression is
+   parsed into a postfix program, in which a call is one step that pops its
+   arguments, so evaluating it is a loop over a value stack. Facts, rules,
    queries and constraints all become *rules*: a fact is a rule with an empty
    body, a query is a rule whose head is its list of named variables, and a
    constraint is a query whose rows are violations. Everything gets an
@@ -740,7 +808,7 @@ with the file and line number each came from. All the real work happens in
    predicates; none needs an SCC algorithm.
 5. **Evaluate** one stratum at a time, lowest first. Lower strata are
    complete and never change while a higher one runs, which is what makes
-   `not` well defined. The first binding whose arithmetic fails stops the
+   `not` well defined. The first binding whose expression fails stops the
    run.
 6. **Check constraints** against the finished relations, in source order.
    Each runs like a query, keeping and sorting its rows; if any constraint
@@ -827,7 +895,7 @@ loop.
 
 - An interactive mode. `-q`, `-v` and repeated runs cover the same ground,
   and keeping the engine batch-only means an error always ends the run.
-- Aggregates (`count`, `min`, …), floating point.
+- Aggregates (`count`, `sum`, …), floating point.
 - JSON output.
 
 ## Development

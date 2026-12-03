@@ -1,0 +1,3 @@
+% cat takes one argument or more.
+p(S) :- S = cat().
+p(S)?

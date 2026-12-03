@@ -1,0 +1,5 @@
+% An atom whose arguments hold an expression is still a call when a
+% comparator follows its group, so the error names the function.
+edge(a, 1).
+big(X) :- edge(X, N), foo(N + 1) > 2.
+big(X)?

@@ -1,0 +1,4 @@
+% An atom followed by a comparator was written as a call.
+size(a, 3).
+big(X) :- size(X, _), count(X) > 2.
+big(X)?

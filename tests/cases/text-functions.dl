@@ -1,0 +1,28 @@
+% Each text function on strings, symbols and integers.  A function works on
+% the text of a value: a string's bytes, a symbol's spelling, an integer's
+% digits.  cat, upper, lower and substr give strings; length and index give
+% integers.
+person(ann, "Ann", "Lee").
+person(bob, "Bob", "Stone").
+full(P, N) :- person(P, F, L), N = cat(F, " ", L).
+initials(P, I) :- person(P, F, L), I = cat(substr(F, 1, 1), substr(L, 1, 1)).
+shout(P, S) :- person(P, F, _), S = upper(F).
+quiet(P, S) :- person(P, F, _), S = lower(F).
+short(P) :- person(P, _, L), length(L) <= 3.
+name_len(P, K) :- person(P, F, L), K = length(F) + length(L).
+% A symbol and an integer have text too.
+tag(T) :- person(P, _, _), T = cat(P, "-", 2 * 21).
+digits(K) :- K = length(-1024).
+where(K) :- K = index(cat(ann, bob), bob).
+% cat of integers is a string, never the integer its digits spell.
+joined_is_text(yes) :- cat(1, 2) != 12, length(cat(1, 2)) = 2.
+full(P, N)?
+initials(P, I)?
+shout(P, S)?
+quiet(P, S)?
+short(P)?
+name_len(P, K)?
+tag(T)?
+digits(K)?
+where(K)?
+joined_is_text(X)?

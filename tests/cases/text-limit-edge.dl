@@ -1,0 +1,6 @@
+% A computed string of exactly 65536 bytes is allowed: doubling from 2 bytes
+% stops there, as the next doubling is not asked for.
+s("ab").
+s(Y) :- s(X), length(X) < 65536, Y = cat(X, X).
+big(K) :- s(X), K = length(X), K >= 32768.
+big(K)?

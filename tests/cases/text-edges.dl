@@ -1,0 +1,21 @@
+% The edges: empty strings, ranges of substr that reach outside the text,
+% and index of an empty or absent needle.  substr(T, P, N) is the bytes of T
+% at positions P to P + N - 1 that exist, so a range partly outside is
+% clipped and one wholly outside, or of length 0 or less, is "".
+e(empty_length, K) :- K = length("").
+e(empty_upper, S) :- S = upper("").
+e(empty_cat, S) :- S = cat("", "").
+e(sub_whole, S) :- S = substr("hello", 1, 5).
+e(sub_past_end, S) :- S = substr("hello", 4, 10).
+e(sub_before_start, S) :- S = substr("hello", -1, 4).
+e(sub_after_end, S) :- S = substr("hello", 6, 1).
+e(sub_zero_length, S) :- S = substr("hello", 2, 0).
+e(sub_negative_length, S) :- S = substr("hello", 2, -3).
+e(sub_huge, S) :- S = substr("hello", -9007199254740991, 9007199254740991).
+e(sub_of_empty, S) :- S = substr("", 1, 1).
+e(index_empty_needle, K) :- K = index("hello", "").
+e(index_both_empty, K) :- K = index("", "").
+e(index_absent, K) :- K = index("hello", "z").
+e(index_in_empty, K) :- K = index("", "h").
+e(index_first, K) :- K = index("banana", "an").
+e(What, V)?

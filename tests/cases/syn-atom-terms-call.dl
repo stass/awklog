@@ -1,0 +1,4 @@
+% An atom's arguments are terms; a call belongs in a comparison.
+word(abc).
+p(K) :- word(W), word(length(W)), K = 1.
+p(K)?

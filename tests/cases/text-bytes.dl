@@ -1,0 +1,9 @@
+% length, substr and index count bytes, not characters: "é" is two bytes in
+% UTF-8, so substr can cut it in half.  upper and lower change only the
+% ASCII letters.
+word("café").
+w(len, K) :- word(W), K = length(W).
+w(at, K) :- word(W), K = index(W, "é").
+w(cut, yes) :- word(W), substr(W, 4, 1) != "é", substr(W, 4, 2) = "é".
+w(up, S) :- word(W), S = upper(W).
+w(What, V)?

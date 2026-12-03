@@ -1,0 +1,5 @@
+% "not" takes an atom, so a call after it is refused rather than read as
+% the atom length(W).
+word(abc).
+short(W) :- word(W), not length(W) > 3.
+short(W)?

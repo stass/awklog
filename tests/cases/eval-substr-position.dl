@@ -1,0 +1,4 @@
+% The position of substr must be an integer.
+start(first).
+s(S) :- start(P), S = substr("hello", P, 2).
+s(S)?

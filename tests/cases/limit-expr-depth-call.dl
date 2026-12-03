@@ -1,0 +1,3 @@
+% A call nests like a parenthesis: 33 nested calls are one level too deep.
+p(K) :- K = length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length(length("x"))))))))))))))))))))))))))))))))).
+p(K)?

@@ -1,0 +1,4 @@
+% A name followed by "(" in an expression is a call, and must name a
+% function.
+p(S) :- S = reverse("abc").
+p(S)?

@@ -1,0 +1,11 @@
+% A function's name can still name a predicate: name( begins a call only
+% when an operator or a comparator follows its closing parenthesis.
+length(a, 4).
+length(b, 2).
+max(x).
+long(W) :- length(W, N), N > 3.
+long2(W) :- length(W, _), length(cat(W, "xyz")) > 3.
+top(X) :- max(X), max(1, 2) = 2.
+long(W)?
+long2(W)?
+top(X)?

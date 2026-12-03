@@ -1,0 +1,9 @@
+% Splitting "key=value" settings with index and substr.  A line without "="
+% gives index 0 and is left out by the test on I.
+line("host=example.org").
+line("port=8080").
+line("debug").
+line("empty=").
+setting(K, V) :- line(S), I = index(S, "="), I > 0,
+    K = substr(S, 1, I - 1), V = substr(S, I + 1, length(S) - I).
+setting(K, V)?

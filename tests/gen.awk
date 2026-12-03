@@ -32,6 +32,9 @@
 #	- arithmetic: comparisons with an expression of one or two
 #	  operators on one side, over bound variables and small integer
 #	  constants, sometimes with the second operation in parentheses;
+#	- text functions: comparisons with a call of one of them on one
+#	  side, over bound variables and constants of any type; substr
+#	  takes small integer constants, so no call fails;
 #	- programs that fail at run time on purpose: a divisor drawn from
 #	  data that holds 0, an operand bound to a symbol or a string, and
 #	  now and then a factor of 2^52, which overflows.  The driver
@@ -109,9 +112,9 @@ BEGIN {
 			emit(atom(p, query_vars(p)) "?")
 
 	printf "%% gen seed=%d numeric=%d facts=%d rules=%d recursive=%d " \
-		"negations=%d comparisons=%d arithmetic=%d\n", seed, numeric,
-		stat_facts, stat_rules, stat_recursive, stat_negations,
-		stat_comparisons, stat_arithmetic
+		"negations=%d comparisons=%d arithmetic=%d text=%d\n", seed,
+		numeric, stat_facts, stat_rules, stat_recursive, stat_negations,
+		stat_comparisons, stat_arithmetic, stat_text
 	for (i = 1; i <= out_n; i++)
 		print out[i]
 }
@@ -222,6 +225,28 @@ function arith_expr(   ops, left, op) {
 	return arith_operand() " " op " (" left ")"
 }
 
+# A call of a text function over bound variables and constants.  Every one
+# takes any value, and substr's positions are small integers, some outside
+# the text, so a call never fails.
+function text_call(   f) {
+	f = rnd(8)
+	if (f == 0)
+		return "length(" bound_term() ")"
+	if (f == 1)
+		return "upper(" bound_term() ")"
+	if (f == 2)
+		return "lower(" bound_term() ")"
+	if (f == 3)
+		return "cat(" bound_term() ", " bound_term() ")"
+	if (f == 4)
+		return "substr(" bound_term() ", " (rnd(5) - 1) ", " rnd(4) ")"
+	if (f == 5)
+		return "index(" bound_term() ", " bound_term() ")"
+	if (f == 6)
+		return "min(" bound_term() ", " bound_term() ")"
+	return "max(" bound_term() ", " bound_term() ")"
+}
+
 function emit_rule(h, base_case,   lv, npos, nneg, ncmp, i, k, p, args, t,
     nlit, lit, j, tmp, head, rec, ops, nops) {
 	lv = plevel[h]
@@ -277,6 +302,12 @@ function emit_rule(h, base_case,   lv, npos, nneg, ncmp, i, k, p, args, t,
 			lit[++nlit] = arith_expr() " " ops[1 + rnd(nops)] " " \
 				bound_term()
 			stat_arithmetic++
+		} else if (rnd(5) == 0) {
+			# Out of the plain comparisons, so arithmetic keeps its
+			# share.
+			lit[++nlit] = text_call() " " ops[1 + rnd(nops)] " " \
+				bound_term()
+			stat_text++
 		} else {
 			lit[++nlit] = bound[1 + rnd(nbound)] " " \
 				ops[1 + rnd(nops)] " " bound_term()

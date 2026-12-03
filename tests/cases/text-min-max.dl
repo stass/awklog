@@ -1,0 +1,13 @@
+% min and max take the order the comparisons use, so they apply to any two
+% values: integers by number, then symbols, then strings, text bytewise.
+v(lo_int, X) :- X = min(10, 9).
+v(hi_int, X) :- X = max(-3, -30).
+v(lo_text, X) :- X = min("apple", "apricot").
+v(hi_text, X) :- X = max("Zebra", "apple").
+v(lo_mixed, X) :- X = min(zebra, 99999).
+v(hi_mixed, X) :- X = max(zebra, "a").
+v(same, X) :- X = max(7, 7).
+score(ann, 70). score(bob, 85).
+clamped(P, X) :- score(P, S), X = min(max(S, 75), 80).
+v(Name, X)?
+clamped(P, X)?

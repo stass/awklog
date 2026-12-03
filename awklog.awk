@@ -169,6 +169,24 @@ function init(   code) {
 	# The join recurses once per body literal, and the safety check is
 	# quadratic in their number, so a statement's length is bounded too.
 	STATEMENT_LITERAL_LIMIT = 256
+	# A text function does work in proportion to its strings, which the
+	# step limit does not count, and builds its result in memory before
+	# the byte limit can charge it, so a recursion that doubles a string
+	# would exhaust the host within a few dozen steps without this bound.
+	TEXT_LIMIT = 65536
+
+	# The functions a call may name, with their number of arguments; cat
+	# takes any number from one.
+	FUNCTION_VARIADIC = -1
+	FUNCTION_ARITY["cat"] = FUNCTION_VARIADIC
+	FUNCTION_ARITY["length"] = 1
+	FUNCTION_ARITY["upper"] = 1
+	FUNCTION_ARITY["lower"] = 1
+	FUNCTION_ARITY["substr"] = 3
+	FUNCTION_ARITY["index"] = 2
+	FUNCTION_ARITY["min"] = 2
+	FUNCTION_ARITY["max"] = 2
+	case_probed = 0
 
 	src_n = 0
 	stat_lines = 0
@@ -224,11 +242,34 @@ function init(   code) {
 # but gawk spells a large integer in number_text() with a decimal comma when
 # LC_NUMERIC asks for one.  So the awk in hand is probed instead of the
 # locale's name: mawk keeps to bytes under any LC_CTYPE or LC_COLLATE, and so
-# does many an awk under C.UTF-8.  Case mapping goes unprobed, since
-# toupper() only ever sees ASCII option names here.
+# does many an awk under C.UTF-8.  Case mapping is probed apart, by
+# case_map_ascii(), and only for a program that calls upper or lower.
 function locale_like_c() {
 	return length("\303\251") == 2 && "Z" < "a" && "\303\251" > "z" &&
 	    sprintf("%.17g", 1.5) == "1.5"
+}
+
+# Whether toupper() and tolower() map the ASCII letters and leave every other
+# byte alone, as upper() and lower() promise.  A locale can pass the probes
+# above and still map a byte above 127: under a Latin-9 locale mawk and gawk
+# turn the byte \351 into \311, and so does mawk under a UTF-8 one on some
+# hosts.  So every byte is tried.  It costs 255 calls of each, and only a
+# program that needs it pays.
+function case_map_ascii(   code, c, k, up, down) {
+	for (code = 1; code < 256; code++) {
+		c = sprintf("%c", code)
+		up = c
+		down = c
+		k = index(LOWER, c)
+		if (k > 0)
+			up = substr(UPPER, k, 1)
+		k = index(UPPER, c)
+		if (k > 0)
+			down = substr(LOWER, k, 1)
+		if (toupper(c) != up || tolower(c) != down)
+			return 0
+	}
+	return 1
 }
 
 # An unset awk variable is "", so a -v assignment takes precedence over the
@@ -438,34 +479,82 @@ function lex_peek() {
 }
 
 # The kind of the token after the lookahead, with its text in pk2_text, for
-# the two places the grammar needs two: whether a statement begins with a
-# label, "name ::", and whether a literal that begins with a name is an atom
-# or an operand, "foo = X" or "n mod 2".  The scanner is a function of the
-# cursor alone, so it runs ahead and the cursor and the lookahead slot are put
-# back afterwards.  A lexical error in that second token stops the run here
-# rather than in the parser a step later, with the same message, since the
-# parser scans that token next either way.
-function lex_peek2(   i, col, end_ln, end_col, kind, text, ln, pcol, kind2) {
-	lex_peek()
-	i = lex_i
-	col = lex_col
-	end_ln = lex_end_ln
-	end_col = lex_end_col
-	kind = pk_kind
-	text = pk_text
-	ln = pk_ln
-	pcol = pk_col
+# the places the grammar needs two: whether a statement begins with a label,
+# "name ::", whether a literal that begins with a name is an atom or an
+# operand, "foo = X" or "n mod 2", and whether a name in an expression is a
+# call.  The scanner is a function of the cursor alone, so it runs ahead and
+# the cursor and the lookahead slot are put back afterwards.  A lexical error
+# in that second token stops the run here rather than in the parser a step
+# later, with the same message, since the parser scans that token next
+# either way.
+function lex_peek2(   kind2) {
+	lex_save()
 	kind2 = lex_scan()
 	pk2_text = pk_text
-	lex_i = i
-	lex_col = col
-	lex_end_ln = end_ln
-	lex_end_col = end_col
-	pk_kind = kind
-	pk_text = text
-	pk_ln = ln
-	pk_col = pcol
+	lex_restore()
 	return kind2
+}
+
+# The kind of the token after the parenthesized group the lookahead stands
+# in, with its text in pk2_text: a literal that begins with a function's name
+# and "(" is a call when an operator or a comparator follows the closing
+# parenthesis, and an atom otherwise.  depth is how many parentheses are open
+# once the lookahead is counted: 0 when the lookahead is the name before the
+# group.  The scan stops at a token no group can hold, so an unclosed group
+# never runs past its statement.  It may cross tokens the parser has not
+# reached, so a lexical error there answers "" instead of stopping the run:
+# the parser then reports its own first error, which may come earlier.
+function lex_after_group(depth,   kind2) {
+	lex_save()
+	lex_quiet = 1
+	lex_bad = 0
+	for (;;) {
+		kind2 = lex_scan()
+		if (lex_bad)
+			break
+		if (kind2 == "(") {
+			depth++
+		} else if (kind2 == ")") {
+			if (--depth == 0) {
+				kind2 = lex_scan()
+				break
+			}
+		} else if (kind2 == "." || kind2 == "?" || kind2 == ":-" ||
+		    kind2 == "::" || kind2 == "EOF") {
+			break
+		}
+	}
+	pk2_text = pk_text
+	if (lex_bad)
+		kind2 = pk2_text = ""
+	lex_quiet = 0
+	lex_restore()
+	return kind2
+}
+
+# The cursor and the lookahead slot, copied aside for a scan ahead.  There is
+# one copy, so scans ahead never nest.
+function lex_save() {
+	lex_peek()
+	ls_i = lex_i
+	ls_col = lex_col
+	ls_end_ln = lex_end_ln
+	ls_end_col = lex_end_col
+	ls_kind = pk_kind
+	ls_text = pk_text
+	ls_ln = pk_ln
+	ls_pcol = pk_col
+}
+
+function lex_restore() {
+	lex_i = ls_i
+	lex_col = ls_col
+	lex_end_ln = ls_end_ln
+	lex_end_col = ls_end_col
+	pk_kind = ls_kind
+	pk_text = ls_text
+	pk_ln = ls_ln
+	pk_col = ls_pcol
 }
 
 # Whitespace and %-comments are skipped between tokens, so a % inside a string
@@ -512,6 +601,12 @@ function lex_scan(   line, c, span, two) {
 
 	if (index(WORDCH, c) > 0 && index(DIGITS, c) == 0) {
 		span = lex_span(line, lex_col, WORDCH)
+		# Names are written by hand, so one longer than any string a
+		# function may compute is a damaged input rather than data.
+		# A string literal is not capped: a fact may carry a long text.
+		if (span > TEXT_LIMIT)
+			lex_error(lex_i, lex_col, "word longer than " \
+				TEXT_LIMIT " bytes")
 		pk_text = substr(line, lex_col, span)
 		lex_col += span
 		return pk_kind = lex_word_kind(pk_text)
@@ -579,8 +674,10 @@ function lex_string(line,   col, start, c, esc, out) {
 	out = ""
 	for (;;) {
 		c = lex_string_byte(line, col)
-		if (c == "")
+		if (c == "") {
 			lex_error(lex_i, start, "unterminated string literal")
+			break
+		}
 		if (c == "\"") {
 			col++
 			break
@@ -588,8 +685,10 @@ function lex_string(line,   col, start, c, esc, out) {
 		if (c == "\\") {
 			col++
 			c = lex_string_byte(line, col)
-			if (c == "")
+			if (c == "") {
 				lex_error(lex_i, start, "unterminated string literal")
+				break
+			}
 			# The two tables are parallel: \\ \" n t r -> \ " NL TAB CR.
 			esc = index("\\\"ntr", c)
 			if (esc == 0)
@@ -607,14 +706,16 @@ function lex_string(line,   col, start, c, esc, out) {
 	return pk_kind = "STR"
 }
 
-# The byte of a string literal at col, or "" past the end of the line.  The
-# lexer is the only producer of string values, so refusing control bytes
-# here keeps ESC sequences and the like out of every value and so out of
-# every output that writes one.  The test is by comparison, since no literal
-# spelling of NUL is portable, and so it also refuses a NUL on mawk and gawk,
-# which keep one in a line (BWK awk ends the line there instead).  Tab and
-# carriage return may stand raw, as they may be escaped; a raw newline
-# cannot occur, since a literal ends with its line.
+# The byte of a string literal at col, or "" past the end of the line.  Every
+# byte of a string value comes from a literal, a name or an integer's digits,
+# since a function only copies, cuts or maps the case of the bytes it is
+# given, so refusing control bytes here keeps ESC sequences and the like
+# out of every value and so out of every output that writes one.  The test
+# is by comparison, since no literal spelling of NUL is portable, and so it
+# also refuses a NUL on mawk and gawk, which keep one in a line (BWK awk
+# ends the line there instead).  Tab and carriage return may stand raw, as
+# they may be escaped; a raw newline cannot occur, since a literal ends with
+# its line.
 function lex_string_byte(line, col,   c) {
 	c = substr(line, col, 1)
 	if ((c < " " && c != "" && c != "\t" && c != "\r") || c == "\177")
@@ -622,7 +723,13 @@ function lex_string_byte(line, col,   c) {
 	return c
 }
 
+# A scan ahead sets lex_quiet, and then an error only marks lex_bad and
+# returns, so each caller must still leave its loop on the bad input.
 function lex_error(ln, col, msg) {
+	if (lex_quiet) {
+		lex_bad = 1
+		return
+	}
 	die(source_where(ln, col), "syntax error: " msg)
 }
 
@@ -1062,24 +1169,25 @@ function rule_query_head(r,   s, n) {
 #
 # An IDENT in literal position starts an atom unless a comparison or an
 # arithmetic operator follows it, in which case it is a bare symbol operand
-# ("foo = X").
-function parse_literal(r, i,   k, k2) {
+# ("foo = X"), or follows the parenthesized group after a function's name, in
+# which case it is a call ("length(S) > 3").  So length(a, 4) is an atom,
+# and a fact may still use a function's name as its predicate.
+function parse_literal(r, i,   k) {
 	k = lex_peek()
 	if (k == "not") {
 		lex_next()
 		expect("IDENT", "a predicate name")
 		rule_lit_kind[r, i] = 2
 		parse_atom(r, i, tok_text, tok_ln, tok_col)
+		atom_check_not_call(r, i)
 		return
 	}
-	if (k == "IDENT") {
-		k2 = lex_peek2()
-		if (!comparator_p(k2) && !operator_p(k2, pk2_text)) {
-			lex_next()
-			rule_lit_kind[r, i] = 1
-			parse_atom(r, i, tok_text, tok_ln, tok_col)
-			return
-		}
+	if (k == "IDENT" && !operand_follows()) {
+		lex_next()
+		rule_lit_kind[r, i] = 1
+		parse_atom(r, i, tok_text, tok_ln, tok_col)
+		atom_check_not_call(r, i)
+		return
 	}
 	if (k == "IDENT" || k == "VAR" || k == "ANON" || k == "INT" ||
 	    k == "STR" || k == "-" || k == "(") {
@@ -1088,6 +1196,34 @@ function parse_literal(r, i,   k, k2) {
 	}
 	die(source_where(pk_ln, pk_col),
 		"syntax error: expected a literal, found " token_desc(pk_kind, pk_text))
+}
+
+# Whether the name in the lookahead begins an operand rather than an atom.
+# Only a function's name pays for the scan past its group, not every fact.
+function operand_follows(   k2) {
+	k2 = lex_peek2()
+	if (k2 == "(" && (pk_text in FUNCTION_ARITY))
+		k2 = lex_after_group(0)
+	return comparator_p(k2) || operator_p(k2, pk2_text)
+}
+
+# An atom followed by a comparator or an operator was meant as a call: of a
+# function that does not exist, or, after "not", in a comparison, which
+# "not" cannot take.
+function atom_check_not_call(r, i,   k) {
+	k = lex_peek()
+	if (!comparator_p(k) && !operator_p(k, pk_text))
+		return
+	atom_not_call(r, i, pred_name[rule_lit_pred[r, i]],
+		rule_lit_line[r, i], rule_lit_col[r, i])
+}
+
+function atom_not_call(r, i, name, ln, col) {
+	if (rule_lit_kind[r, i] == 2)
+		die(source_where(ln, col),
+			"syntax error: 'not' applies to an atom, not to a " \
+			"comparison")
+	die(source_where(ln, col), "syntax error: unknown function '" name "'")
 }
 
 # atom := IDENT [ "(" [term ("," term)*] ")" ]   -- the name is already read.
@@ -1101,7 +1237,7 @@ function parse_atom(r, i, name, ln, col,   argc, k, mask) {
 		} else {
 			for (;;) {
 				argc++
-				parse_term(r)
+				parse_atom_term(r, i, name, ln, col)
 				term_kind[r, i, argc] = pt_kind
 				term_val[r, i, argc] = pt_val
 				if (lex_peek() != ",")
@@ -1126,6 +1262,27 @@ function parse_atom(r, i, name, ln, col,   argc, k, mask) {
 		mask = mask (term_wild(r, i, k) ? "0" : "1")
 	if (index(mask, "0"))
 		rule_lit_mask[r, i] = mask
+}
+
+# One argument of an atom, which is a term: a parenthesis, an operator or a
+# call there would make it an expression, which only an operand may be.
+# When an operator or a comparator follows the atom's group, as in
+# "foo(X + 1) > 2", the whole was meant as a call, and that is the error.
+# The atom's own name and place come along for that message.
+function parse_atom_term(r, i, name, ln, col,   tln, tcol, k2) {
+	lex_peek()
+	tln = pk_ln
+	tcol = pk_col
+	if (pk_kind != "(") {
+		parse_term(r)
+		if (lex_peek() != "(" && !operator_p(pk_kind, pk_text))
+			return
+	}
+	k2 = lex_after_group(pk_kind == "(" ? 2 : 1)
+	if (comparator_p(k2) || operator_p(k2, pk2_text))
+		atom_not_call(r, i, name, ln, col)
+	die(source_where(tln, tcol),
+		"syntax error: an atom's arguments are terms")
 }
 
 # comparison := expr comparator expr
@@ -1159,8 +1316,10 @@ function parse_comparison(r, i,   op) {
 #	expr_n[e]		its number of steps
 #	expr_op[e, j]		"v" push a slot's value, "c" push a constant,
 #				"+" "-" "*" "/" "mod" pop two and push one,
-#				"neg" negate the top
-#	expr_arg[e, j]		the slot of "v", the encoded constant of "c"
+#				"neg" negate the top, a function's name pop
+#				its arguments and push its result
+#	expr_arg[e, j]		the slot of "v", the encoded constant of
+#				"c", a function's number of arguments
 #	expr_line[e, j], expr_col[e, j]	where the step is written
 #
 # The parser emits the steps as it reads them, so evaluating one is a loop
@@ -1252,7 +1411,7 @@ function parse_unary(r, e,   ln, col, operand) {
 	expr_emit(e, "neg", "", ln, col)
 }
 
-# primary := term | "(" sum ")"
+# primary := term | call | "(" sum ")"
 function parse_primary(r, e) {
 	if (lex_peek() == "(") {
 		lex_next()
@@ -1262,8 +1421,65 @@ function parse_primary(r, e) {
 		expect(")", "')'")
 		return
 	}
+	if (pk_kind == "IDENT" && lex_peek2() == "(") {
+		parse_call(r, e)
+		return
+	}
 	parse_term(r)
 	expr_emit_term(e)
+}
+
+# call := function "(" sum ("," sum)* ")"
+#
+# The arguments' steps come first, then one step that pops them and pushes
+# the result, so a call is evaluated in the same loop as an operator.  A call
+# nests like a parenthesis toward the depth limit.
+function parse_call(r, e,   name, ln, col, argc, start) {
+	lex_next()
+	name = tok_text
+	ln = tok_ln
+	col = tok_col
+	if (!(name in FUNCTION_ARITY))
+		die(source_where(ln, col),
+			"syntax error: unknown function '" name "'")
+	if ((name == "upper" || name == "lower") && !case_probed) {
+		case_probed = 1
+		if (!case_map_ascii())
+			usage_error("the locale maps the case of bytes other " \
+				"than ASCII letters; run with LC_ALL=C")
+	}
+	lex_next()
+	expr_nest(ln, col)
+	argc = 0
+	if (lex_peek() != ")") {
+		for (;;) {
+			argc++
+			start = expr_n[e] + 1
+			parse_sum(r, e)
+			expr_check_wild(r, e, start, "an argument of " name)
+			if (lex_peek() != ",")
+				break
+			lex_next()
+		}
+	}
+	expect(")", "')'")
+	expr_depth--
+	call_check_arity(name, argc, ln, col)
+	expr_emit(e, name, argc, ln, col)
+}
+
+# Refuses a call whose function takes another number of arguments.
+function call_check_arity(name, argc, ln, col,   want, takes) {
+	want = FUNCTION_ARITY[name]
+	if (argc == want || (want == FUNCTION_VARIADIC && argc > 0))
+		return
+	takes = want " arguments"
+	if (want == 1)
+		takes = "1 argument"
+	if (want == FUNCTION_VARIADIC)
+		takes = "1 or more arguments"
+	die(source_where(ln, col), "syntax error: " name " takes " takes \
+		", not " argc)
 }
 
 # One more parenthesis or unary minus, at ln:col, around what is parsed next.
@@ -1297,21 +1513,26 @@ function expr_emit_term(e) {
 # An operand of op that is the single step "from" -- so a lone term -- is
 # refused here when it could never be an integer arithmetic takes: a _,
 # which has no value, or a symbol, a string or an integer constant beyond
-# the exact range.  A compound operand is an operator's result, an integer
-# by construction, and a variable is checked when evaluation reads it.
-function expr_check_term(r, e, from, op,   v, where) {
-	if (expr_n[e] != from)
+# the exact range.  A compound operand, the result of an operator or a call,
+# and a variable are checked when evaluation reads them.
+function expr_check_term(r, e, from, op,   v) {
+	expr_check_wild(r, e, from, "an operand of '" op "'")
+	if (expr_n[e] != from || expr_op[e, from] == "v")
 		return
-	where = source_where(expr_line[e, from], expr_col[e, from])
 	v = expr_arg[e, from]
-	if (expr_op[e, from] == "v") {
-		if (rule_var_name[r, v] == "")
-			die(where, "syntax error: _ cannot be an operand of '" op "'")
-		return
-	}
 	if (substr(v, 1, 1) != "n" || !int_exact(substr(v, 3) + 0))
-		die(where, "error: " value_noun(v) " cannot be an operand of '" \
+		die(source_where(expr_line[e, from], expr_col[e, from]),
+			"error: " value_noun(v) " cannot be an operand of '" \
 			op "'")
+}
+
+# Refuses a _ as the single step "from", a lone term: it has no value, so it
+# cannot stand in an expression in any role.
+function expr_check_wild(r, e, from, role) {
+	if (expr_n[e] == from && expr_op[e, from] == "v" &&
+	    rule_var_name[r, expr_arg[e, from]] == "")
+		die(source_where(expr_line[e, from], expr_col[e, from]),
+			"syntax error: _ cannot be " role)
 }
 
 # Whether a "-" at (ln, col) is the sign of the token at (tln, tcol): on the
@@ -1463,14 +1684,10 @@ function check_program(   r) {
 # fail and reads only those slots is phase 1.  Every other literal waits in
 # pending until the closure places it in the tail; one it never places is
 # unsafe, and so is a head over a slot nothing binds.
-function check_rule_safety(r,   bound, pending, placed, np, i, k) {
-	for (i = 1; i <= rule_body_n[r]; i++) {
-		if (rule_lit_kind[r, i] != 1)
-			continue
-		for (k = 1; k <= rule_lit_arity[r, i]; k++)
-			if (term_kind[r, i, k] == 1)
-				bound[term_val[r, i, k]] = 1
-	}
+function check_rule_safety(r,   bound, pending, placed, np, i) {
+	for (i = 1; i <= rule_body_n[r]; i++)
+		if (rule_lit_kind[r, i] == 1)
+			atom_mark_bound(r, i, bound)
 	np = 0
 	for (i = 1; i <= rule_body_n[r]; i++) {
 		if (rule_lit_kind[r, i] == 1)
@@ -2075,7 +2292,8 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 		best = 0
 		for (i = 1; i <= n; i++)
 			if (!(i in plan_done) && rule_lit_kind[r, i] != 1 &&
-			    !((r, i) in lit_tail) && plan_ready(r, i)) {
+			    !((r, i) in lit_tail) &&
+			    lit_first_unbound(r, i, plan_bound) == 0) {
 				best = i
 				break
 			}
@@ -2122,20 +2340,16 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 # Only a positive literal binds, so only a positive literal marks; a
 # comparison or negation reached through the fallback above must not be
 # allowed to claim it bound anything.
-function plan_mark(r, i,   k) {
-	if (rule_lit_kind[r, i] != 1)
-		return
-	for (k = 1; k <= rule_lit_arity[r, i]; k++)
-		if (term_kind[r, i, k] == 1)
-			plan_bound[term_val[r, i, k]] = 1
+function plan_mark(r, i) {
+	if (rule_lit_kind[r, i] == 1)
+		atom_mark_bound(r, i, plan_bound)
 }
 
-function plan_ready(r, i,   k) {
+# Marks in bound every slot that positive literal i binds.
+function atom_mark_bound(r, i, bound,   k) {
 	for (k = 1; k <= rule_lit_arity[r, i]; k++)
-		if (term_kind[r, i, k] == 1 && !term_wild(r, i, k) &&
-		    !(term_val[r, i, k] in plan_bound))
-			return 0
-	return 1
+		if (term_kind[r, i, k] == 1)
+			bound[term_val[r, i, k]] = 1
 }
 
 function plan_bound_count(r, i,   k, n) {
@@ -2429,7 +2643,9 @@ function source_tuple(source, p, k) {
 # sorts by, so an ordering never fails.  If it could, a comparison of lone
 # terms would have to wait for the end of the plan like an expression does
 # (see plan_rule), or whether a run failed would depend on which partial
-# bindings the engine happened to reach it with.  Only arithmetic fails.
+# bindings the engine happened to reach it with.  Only expressions fail:
+# arithmetic, and text calls such as a substr position that is not an
+# integer or a result longer than the text limit.
 function eval_compare(r, i,   op, a, b, order) {
 	a = operand_value(r, i, 1)
 	b = operand_value(r, i, 2)
@@ -2504,10 +2720,11 @@ function emit_head(r,   p, n, k, t, argv) {
 # it takes the sign of the dividend; no awk's % is involved.  Adding 0 turns
 # the -0 of 0 / -5 or -(0) into 0.
 
-# The value of expression e for the current binding, as an encoded integer;
-# a failure stops the run at the operator that failed.  Each step pushes at
-# most one value, so the stack never holds more than expr_n[e] of them.
-function expr_eval(e,   stack, depth, j, op, a, b) {
+# The value of expression e for the current binding, as an encoded value; a
+# failure stops the run at the operator or call that failed.  Each step
+# pushes at most one value, so the stack never holds more than expr_n[e] of
+# them.
+function expr_eval(e,   stack, depth, j, op, a, b, argc) {
 	depth = 0
 	for (j = 1; j <= expr_n[e]; j++) {
 		op = expr_op[e, j]
@@ -2520,27 +2737,34 @@ function expr_eval(e,   stack, depth, j, op, a, b) {
 			continue
 		}
 		if (op == "neg") {
-			a = arith_operand(e, j, stack[depth], "-")
+			a = arith_operand(e, j, stack[depth], "operand of '-'")
 			stack[depth] = value_encode("n", -a + 0)
 			continue
 		}
-		a = arith_operand(e, j, stack[depth - 1], op)
-		b = arith_operand(e, j, stack[depth], op)
+		if (op in FUNCTION_ARITY) {
+			argc = expr_arg[e, j]
+			depth -= argc - 1
+			stack[depth] = call_apply(e, j, op, stack, depth, argc)
+			continue
+		}
+		a = arith_operand(e, j, stack[depth - 1],
+			"operand of '" op "'")
+		b = arith_operand(e, j, stack[depth], "operand of '" op "'")
 		a = arith_apply(e, j, op, a, b)
 		stack[--depth] = value_encode("n", a)
 	}
 	return stack[1]
 }
 
-# The number an encoded operand of op holds, or a failure when it is not an
-# integer arithmetic may take: a symbol or a string from the data, or a
-# number from the data beyond the exact range.
-function arith_operand(e, j, v, op,   x) {
+# The number an encoded value holds, or a failure naming its role (what)
+# when it is not an integer arithmetic may take: a symbol or a string from
+# the data or from a call, or a number from the data beyond the exact range.
+function arith_operand(e, j, v, what,   x) {
 	if (substr(v, 1, 1) != "n")
-		fail(e, j, "operand of '" op "' is the " value_noun(v))
+		fail(e, j, what " is the " value_noun(v))
 	x = substr(v, 3) + 0
 	if (!int_exact(x))
-		fail(e, j, "operand of '" op "' is " number_text(x) \
+		fail(e, j, what " is " number_text(x) \
 			", outside the exact integer range")
 	return x
 }
@@ -2566,6 +2790,111 @@ function arith_apply(e, j, op, a, b,   q, x) {
 		fail(e, j, "integer overflow: " number_text(a) " " op " " \
 			number_text(b))
 	return x + 0
+}
+
+# -------------------------------------------------------- text functions ---
+#
+# The functions work on the text of a value: a string's bytes, a symbol's
+# spelling, or an integer's spelling as number_text() writes it.  init()
+# refuses a locale in which length(), substr() and index() would count
+# characters, and parse_call() one in which toupper() and tolower() would map
+# more than the ASCII letters, so the awk built-ins below count and map
+# bytes.  The awks disagree on substr() with a start before 1, so
+# text_substr() clips the range itself and passes only positions inside the
+# string; text_index() answers for an empty needle itself, which the awks
+# also disagree on.
+
+# The result of call op, step j of expression e, over the argc values at
+# stack[base] on, as an encoded value.
+function call_apply(e, j, op, stack, base, argc,   a, b) {
+	if (op == "cat")
+		return text_cat(e, j, stack, base, argc)
+	a = stack[base]
+	b = stack[base + 1]
+	if (op == "length")
+		return value_encode("n", byte_count(value_text(a)))
+	if (op == "upper")
+		return text_result(e, j, toupper(value_text(a)))
+	if (op == "lower")
+		return text_result(e, j, tolower(value_text(a)))
+	if (op == "substr")
+		return text_substr(e, j, a, b, stack[base + 2])
+	if (op == "index")
+		return text_index(a, b)
+	# min and max take the order comparisons use, so they apply to any
+	# two values: an integer is below every symbol, a symbol below every
+	# string.
+	if (op == "min")
+		return value_cmp(a, b) <= 0 ? a : b
+	# The parser admits only the functions of FUNCTION_ARITY, so op is max.
+	return value_cmp(a, b) >= 0 ? a : b
+}
+
+function value_text(v) {
+	return value_decode(substr(v, 3))
+}
+
+# The length of string s.  The concatenation makes s a string to every awk,
+# where a bare name in length() could be read as an array.
+function byte_count(s) {
+	return length(s "")
+}
+
+# A computed string, or a failure past the text limit.  upper(), lower() and
+# substr() cannot lengthen their argument, but a symbol or a string literal
+# may itself be longer than the limit.
+function text_result(e, j, s) {
+	if (byte_count(s) > TEXT_LIMIT)
+		text_too_long(e, j)
+	return value_encode("q", s)
+}
+
+function text_too_long(e, j) {
+	fail(e, j, "string longer than " TEXT_LIMIT " bytes")
+}
+
+# The texts of the argc values at stack[base] on, joined; their lengths are
+# added first, so that a result past the limit is never built.
+function text_cat(e, j, stack, base, argc,   part, k, total, s) {
+	total = 0
+	for (k = 0; k < argc; k++) {
+		part[k] = value_text(stack[base + k])
+		total += byte_count(part[k])
+	}
+	if (total > TEXT_LIMIT)
+		text_too_long(e, j)
+	s = ""
+	for (k = 0; k < argc; k++)
+		s = s part[k]
+	return value_encode("q", s)
+}
+
+# The bytes of v's text at positions start to start + count - 1 that exist.
+# Both bounds lie within +/-(2^53 - 1), so the end is exact wherever it could
+# fall inside the text, and inexact only where it is far past the end, and
+# so is clipped either way.
+function text_substr(e, j, v, start_v, count_v,   t, start, count, first,
+    last) {
+	start = arith_operand(e, j, start_v, "position of substr")
+	count = arith_operand(e, j, count_v, "length of substr")
+	t = value_text(v)
+	first = start
+	if (first < 1)
+		first = 1
+	last = start + count - 1
+	if (last > byte_count(t))
+		last = byte_count(t)
+	if (last < first)
+		return value_encode("q", "")
+	return text_result(e, j, substr(t, first, last - first + 1))
+}
+
+# The first position of t's text in v's text: 1 for an empty t, 0 if absent.
+function text_index(v, t,   needle) {
+	needle = value_text(t)
+	if (needle == "")
+		return value_encode("n", 1)
+	return value_encode("n", index(value_text(v), needle))
 }
 
 # -------------------------------------------------------------- failures ---

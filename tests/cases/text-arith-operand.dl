@@ -1,0 +1,5 @@
+% A call's result is checked where arithmetic reads it: a string is not an
+% operand of '+', and the run stops at the operator.
+word("abc").
+n(K) :- word(W), K = upper(W) + 1.
+n(K)?

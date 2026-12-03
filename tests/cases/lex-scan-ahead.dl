@@ -1,0 +1,5 @@
+% The scan past a function's group stops at a lexical error without
+% reporting it, so the parser reports the earlier missing ')'.
+q(a).
+p(X) :- q(X), length(X Y @).
+p(X)?

@@ -1,0 +1,3 @@
+% substr takes a text, a position and a length.
+p(S) :- S = substr("hello", 2).
+p(S)?

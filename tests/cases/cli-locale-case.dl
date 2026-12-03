@@ -1,0 +1,7 @@
+% Run directly under a Latin-9 locale, toupper maps bytes above 127, such as
+% \351 (e-acute there) to \311, so a program that calls upper is refused
+% before it runs.  An awk that counts or orders by that locale is refused
+% for that instead, before it reads the program.  Where the locale is not
+% installed, the case is skipped.
+p(T) :- T = upper("x").
+p(T)?
