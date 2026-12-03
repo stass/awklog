@@ -1,0 +1,8 @@
+% A declared relation is defined by its declaration, so one that no fact
+% or rule gives rows in this run is empty without an undefined-predicate
+% warning, and -W lets the run through.
+#decl blocked(from: symbol, to: symbol).
+edge(a, b).
+edge(b, c).
+ok(X, Y) :- edge(X, Y), not blocked(X, Y).
+ok(X, Y)?

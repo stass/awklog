@@ -1,0 +1,10 @@
+% A misspelt fact relation beside a declared one: colour/1 is declared, so
+% reading it with no rows draws no undefined-predicate warning, and the
+% stray colur/1 is a stated relation, which a plain run does not report.
+% -W alone lets this through; decl-typo-fact-typed runs it under -T.
+#decl edge(from: symbol, to: symbol).
+#decl colour(node: symbol).
+edge(a, b).
+colur(a).
+red(X) :- edge(X, _), colour(X).
+red(X)?

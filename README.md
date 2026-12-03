@@ -554,10 +554,21 @@ aggregate's braces. In a head it is an error, since the rule would derive
 a row the declaration refuses (`the rule derives seen(d, X), but d is not
 a value of reach (column name of seen/2)`).
 
-A declaration adds no rule and no fact, so deleting the declarations from a
-program that runs leaves its result unchanged, unless the run asks for them
-with `-T`. `-v` counts declarations and `-v -v` marks each declared
-predicate.
+A declaration states that a relation exists and how it is used. It adds no
+rule and no fact, so deleting a declaration never changes the rows a
+program computes. What it can change is which diagnostics the program
+draws: the declaration's own checks go with it; under `-T` a stated
+relation left undeclared is an error; and two warnings a declaration
+silences come back. A declared relation is defined, so one with no facts
+and no rules in this run draws no undefined-predicate warning, and a
+relation whose rows a declaration's checks read is read, so one only used
+that way draws no unused-predicate warning (see [Semantics](#semantics)).
+The checks read a relation as the domain of a column of a declared relation
+the program names, as the domain a `some per` or `one per` clause takes its
+values from, and as the domain a rule's constant in a domain-typed column
+is checked against. Under `-W` those warnings are errors, so there deleting
+a declaration can stop a run that passed. `-v` counts declarations and
+`-v -v` marks each declared predicate.
 
 ## Semantics
 
@@ -657,22 +668,30 @@ rules in a file, and of literals in a body, does not change the result.
 - **An undefined predicate is empty.** A predicate used in a body or query but
   given no facts and no rules is treated as an empty relation, with a warning
   on standard error. This lets a program run when the file holding some of its
-  facts is left out; it also means a misspelt predicate shows up as a warning
-  and not as an error.
+  facts is left out. A declared predicate is defined by its declaration,
+  so `#decl blocked(from: symbol, to: symbol).` lets
+  `ok(X, Y) :- edge(X, Y), not blocked(X, Y).` run without the warning in a
+  run that states no `blocked` rows. An undeclared misspelt predicate in a
+  body shows up as this warning and not as an error. Once the relation is
+  declared, a misspelt fact relation such as `colur(a).` beside
+  `#decl colour(node: symbol).` draws no warning in a plain run: `colour/1`
+  is just empty, and `colur/1` is a stated relation, which only `-T`
+  reports, as undeclared or, if it is declared too, as never used.
 - **A derived predicate nothing reads draws a warning.** A predicate defined
   by at least one rule, but named in no rule body (negated or not), in no
-  constraint and in no query (in the program or given with `-q`), is
-  reported at the head of its first rule. Such a rule computes nothing anyone
-  sees, and the usual cause is a misspelt head, which would otherwise
-  quietly drop the check the rule was written to be.
+  constraint, in no query (in the program or given with `-q`) and in no
+  declaration's checks, is reported at the head of its first rule. Such a
+  rule computes nothing anyone sees, and the usual cause is a misspelt
+  head, which would otherwise quietly drop the check the rule was written
+  to be.
 - **Under `-T`, a stated predicate nothing reads draws a warning.** A
-  predicate that only facts state, and that no rule, constraint or query
-  reads and no declaration names as a column's domain, is reported at its
-  first fact, so `colur(red).` next to a program that reads `colour/1`
-  fails under `-W`. Without `-T` a fact file may carry relations a given
-  program has no use for, and such a predicate draws no warning; one that
-  rules also define draws only the derived-predicate warning. Both kinds
-  of warning come out in source order.
+  predicate that only facts state, and that no rule, constraint, query or
+  declaration's check reads, is reported at its first fact, so
+  `colur(red).` next to a program that reads `colour/1` fails under `-W`.
+  Without `-T` a fact file may carry relations a given program has no use
+  for, and such a predicate draws no warning; one that rules also define
+  draws only the derived-predicate warning. Both kinds of warning come out
+  in source order.
 - **Constraints** run once every stratum is complete, before any query. A
   row that satisfies a constraint's body is a violation; a binding whose
   expression fails is not one, but stops the run as a failure. Every
@@ -1190,25 +1209,29 @@ numbers are written with `%d`, or with `%.17g` beyond 2⁵³, rather than
 leaving the spelling to the host awk.
 
 **Declarations steer nothing.** The one function that stores a tuple checks
-a new row of a declared relation against its column types first, the
-static checks read declared columns, and the domain and multiplicity checks
-run at check points between the strata; nothing that plans or evaluates
-reads a declaration, and `make lint` checks that only the store and
-functions named `decl_*` or `static_*` do, and that a `decl_*` function is
-called elsewhere only to parse a declaration, attach it, run a check point,
-report `-v` statistics and, under `-T`, require a fact's declaration and
-find the relations declarations use as domains. Each of these can only
-refuse or report, so deleting a declaration can only remove an error or a
-warning, except under `-T`: there deleting a stated relation's declaration
-is an error of its own, and deleting the one declaration that uses a
-stated relation as a domain leaves that relation unread. A row's base type
-is checked once, when it is first stored, so the check costs the same under
-either evaluator and is not charged against `-L` or `-S` beyond the row
-itself. A check at a check point reads complete relations only, so it
-sees the same rows under either evaluator, and what it charges does not
-depend on the evaluator either. A domain check looks values up in the domain's
-projection onto its first column, which is built and charged like a
-negation's, once, and then shared with any negation that needs it.
+a new row of a declared relation against its column types first, the static
+checks read declared columns, and the domain and multiplicity checks run at
+check points between the strata; nothing that plans or evaluates reads a
+declaration, and `make lint` checks that only the store and functions named
+`decl_*` or `static_*` do, and that a `decl_*` function is called elsewhere
+only to parse a declaration, attach it, run a check point, report `-v`
+statistics, under `-T` require a fact's declaration, and, for the two
+warnings about predicates, ask whether a relation is declared and find the
+relations their checks read as domains. Each of these can only refuse or
+report, so deleting a declaration never changes the rows a run computes. It
+can remove the declaration's own errors and add others: under `-T` deleting
+a stated relation's declaration is an error of its own; deleting the
+declaration of a relation with no facts and no rules brings back its
+undefined-predicate warning; and deleting the one declaration whose checks
+read a relation as a domain leaves that relation unread, so it may draw an
+unused-predicate warning. Under `-W` those warnings are errors. A row's
+base type is checked once, when it is first stored, so the check costs the
+same under either evaluator and is not charged against `-L` or `-S` beyond
+the row itself. A check at a check point reads complete relations only, so
+it sees the same rows under either evaluator, and what it charges does not
+depend on the evaluator either. A domain check looks values up in the
+domain's projection onto its first column, which is built and charged like
+a negation's, once, and then shared with any negation that needs it.
 
 **Joins.** A rule body is evaluated by a recursive nested loop over one
 shared set of variable bindings. Each level scans the relation for its

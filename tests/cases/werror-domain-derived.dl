@@ -1,0 +1,11 @@
+% A relation a declaration names as a column's domain is read by the
+% declaration's check, so a derived one used only that way draws no
+% unused-predicate warning, and -W lets the run through.
+#decl person(name: symbol).
+#decl visit(who: person, room: symbol).
+person(X) :- staff(X).
+staff(ann).
+staff(bob).
+visit(ann, lab).
+visit(bob, hall).
+visit(W, R)?

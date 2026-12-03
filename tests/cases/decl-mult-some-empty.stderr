@@ -1,1 +1,0 @@
-decl-mult-some-empty.dl:4:1: warning: undefined predicate taught/2: no facts and no rules, treated as empty

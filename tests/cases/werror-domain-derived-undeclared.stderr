@@ -1,0 +1,1 @@
+werror-domain-derived-undeclared.dl:4:1: error: predicate person/1 is derived but never used

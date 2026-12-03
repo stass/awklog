@@ -2150,19 +2150,41 @@ function decl_typed_fact(r, p) {
 			"requires one")
 }
 
-# Every relation a declaration names as a column's domain, as the keys of
-# read: checking the declaration reads its rows, so under -T a stated
-# relation used only as a domain is not unused.  This includes the domain
-# of a some or one clause, which is always its column's.
-function decl_domain_reads(read,   d, k, e) {
-	for (d = 1; d <= decl_n; d++)
-		for (k = 1; k <= decl_arity[d]; k++) {
-			if (!((d, k) in decl_col_dom))
-				continue
-			e = decl_by_name[decl_col_dom[d, k]]
-			if (decl_pred[e] != 0)
-				read[decl_pred[e]] = 1
+# Whether predicate p has a declaration, which defines it for the
+# undefined-predicate warning.
+function decl_defines(p) {
+	return (p in decl_of)
+}
+
+# Every relation whose rows a declaration's checks read, as the keys of
+# read, so that a relation used only that way is not unused, whether rules
+# derive it or facts state it.  A declaration whose relation no statement
+# names checks no rows, so its domains are read only through a some or one
+# clause, which reads its column's domain to find the missing values.  A
+# rule constant checked against a domain reads that domain too.
+function decl_domain_reads(read,   d, k, j, i) {
+	for (d = 1; d <= decl_n; d++) {
+		if (decl_pred[d] != 0) {
+			for (k = 1; k <= decl_arity[d]; k++)
+				if (((d, k) in decl_col_dom))
+					decl_mark_read(read,
+					    decl_by_name[decl_col_dom[d, k]])
+			continue
 		}
+		for (j = 1; j <= decl_mul_n[d]; j++)
+			if (decl_mul_word[d, j] != "lone" &&
+			    index(decl_mul_mask[d, j], "1") != 0)
+				decl_mark_read(read, decl_by_name[decl_col_dom[d,
+				    decl_mul_col[d, j]]])
+	}
+	for (i = 1; i <= decl_const_n; i++)
+		decl_mark_read(read, decl_const_dom[i])
+}
+
+# Marks the relation of declaration e read, if a statement names it.
+function decl_mark_read(read, e) {
+	if (decl_pred[e] != 0)
+		read[decl_pred[e]] = 1
 }
 
 # The base type of domain-typed column k of declaration d: that of the
@@ -2954,6 +2976,8 @@ function lit_reads_pred(r, i) {
 # A predicate with neither facts nor rules is an empty relation rather than an
 # error, so that a program whose fact file is absent still runs; the warning
 # goes to stderr, leaving stdout clean for pipelines.
+# A declared relation is defined by its declaration even when this run gives
+# it no rows: the declaration says it exists and may be empty here.
 # The memo is per predicate, so a name stays reported once however many
 # literals mention it.
 function check_undefined(   r, i, p) {
@@ -2962,7 +2986,8 @@ function check_undefined(   r, i, p) {
 			if (!lit_reads_pred(r, i))
 				continue
 			p = rule_lit_pred[r, i]
-			if ((p in pred_has_fact) || (p in pred_has_rule))
+			if ((p in pred_has_fact) || (p in pred_has_rule) ||
+			    decl_defines(p))
 				continue
 			if (p in pred_undefined)
 				continue
@@ -2982,7 +3007,9 @@ function check_undefined(   r, i, p) {
 # predicate read only by its own rules, directly or through mutual
 # recursion, count as used.  Reachability from the queries would catch that
 # too, but it would also flag every predicate that only feeds an unused one,
-# and the misspelt head is the case that matters.
+# and the misspelt head is the case that matters.  A declaration that names
+# a predicate as a column's domain reads it as well, since checking the
+# declaration reads its rows.
 #
 # A predicate only facts state is checked only under -T.  A plain run
 # commonly loads a fact file with relations a given program has no use for,
@@ -2992,10 +3019,9 @@ function check_undefined(   r, i, p) {
 # rules also define draws only the derived warning.  Each predicate is
 # reported once, a derived one at its first rule and a stated one at its
 # first fact, so the warnings of both kinds come out in source order.
-function check_unused(   read, domain_read, r, p, reported) {
+function check_unused(   read, r, p, reported) {
 	unused_reads(read)
-	if (opt_typed)
-		decl_domain_reads(domain_read)
+	decl_domain_reads(read)
 	for (r = 1; r <= rule_n; r++) {
 		if (rule_is_query[r])
 			continue
@@ -3007,8 +3033,7 @@ function check_unused(   read, domain_read, r, p, reported) {
 			stat_unused++
 			warn(source_where(rule_line[r], rule_col[r]), "predicate " \
 				predicate_label(p) " is derived but never used")
-		} else if (opt_typed && !(p in pred_has_rule) &&
-		    !(p in domain_read)) {
+		} else if (opt_typed && !(p in pred_has_rule)) {
 			reported[p] = 1
 			stat_unused_stated++
 			warn(source_where(rule_line[r], rule_col[r]), "predicate " \

@@ -1,0 +1,7 @@
+% A declared relation read positively is defined by its declaration too:
+% with no edge rows reach holds only its start, and -W lets the run through.
+#decl edge(from: symbol, to: symbol).
+node(a).
+reach(X) :- node(X).
+reach(Y) :- reach(X), edge(X, Y).
+reach(X)?

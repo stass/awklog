@@ -1,4 +1,3 @@
-decl-mult-order.dl:8:1: warning: predicate course/1 is derived but never used
 decl-mult-order.dl:5:1: error: taught(bio101, cat): bio101 is not a value of course (column course)
 decl-mult-order.dl:5:1: error: taught: 2 rows for course=mth101 (one per course): taught(mth101, ann), taught(mth101, bob)
 decl-mult-order.dl:5:1: error: taught: no row for course=che101 (one per course)

@@ -1,8 +1,8 @@
-% Under -T every stated relation is declared, so one that no rule,
-% constraint or query reads is reported at its first fact: colur/1 is a
-% misspelt colour/1.  weight/2 has rules as well as facts, so only the
-% derived warning names it.  A constraint reads banned/0 and a -q query
-% reads size/2, so neither warns.
+% Under -T a stated relation nothing reads is reported at its first fact:
+% colur/1 is a misspelt colour/1, and as colour/1 is declared, reading it
+% with no rows warns of nothing, so this is the only sign of the typo.
+% weight/2 also has rules, so only the derived warning names it.  A
+% constraint reads banned/0 and a -q query reads size/2.
 #decl edge(from: symbol, to: symbol).
 #decl colour(node: symbol).
 #decl colur(node: symbol).

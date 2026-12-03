@@ -1,0 +1,9 @@
+% werror-domain-derived without the declaration of visit/2: nothing reads
+% person/1 now, so -W stops the run at its rule.
+#decl person(name: symbol).
+person(X) :- staff(X).
+staff(ann).
+staff(bob).
+visit(ann, lab).
+visit(bob, hall).
+visit(W, R)?

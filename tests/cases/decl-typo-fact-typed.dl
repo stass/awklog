@@ -1,0 +1,9 @@
+% decl-typo-fact under -T: every stated relation must be declared, so the
+% misspelt colur/1 stops the run at its fact.  Had colur/1 been declared
+% too, it would draw "stated but never used" (check-unused-stated).
+#decl edge(from: symbol, to: symbol).
+#decl colour(node: symbol).
+edge(a, b).
+colur(a).
+red(X) :- edge(X, _), colour(X).
+red(X)?

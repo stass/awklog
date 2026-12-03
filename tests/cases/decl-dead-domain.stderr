@@ -1,0 +1,1 @@
+decl-dead-domain.dl:6:1: warning: predicate person/1 is derived but never used

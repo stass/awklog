@@ -1,0 +1,9 @@
+% A declaration whose relation nothing states, derives or reads checks no
+% rows, so it does not read its column's domain: person/1 is still derived
+% but never used.
+#decl person(name: symbol).
+#decl vist(who: person).
+person(X) :- staff(X).
+staff(ann).
+staff(bob).
+staff(X)?

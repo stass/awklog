@@ -10,8 +10,9 @@
 # Outside those functions a decl_* function may be called only where the
 # table in BEGIN allows it: parsing a #decl, attaching the declarations
 # once the program is read, requiring a declaration for each fact under
-# -T, which can only stop the run, finding the domains declarations read
-# for the -T unused-predicate warning, which can only silence one, filing
+# -T, which can only stop the run, asking whether a relation is declared
+# for the undefined-predicate warning and finding the domains declarations
+# read for the unused-predicate warnings, which can only silence one, filing
 # the declaration checks under their check points and running them at
 # each, which can only stop the run, locating a limit crossed while they
 # run, which stops it too, and the -v statistics.
@@ -20,6 +21,7 @@ BEGIN {
 	may_call["END", "decl_resolve"] = 1
 	may_call["load_facts", "decl_typed_fact"] = 1
 	may_call["check_unused", "decl_domain_reads"] = 1
+	may_call["check_undefined", "decl_defines"] = 1
 	may_call["END", "decl_plan"] = 1
 	may_call["END", "decl_point"] = 1
 	may_call["evaluate", "decl_point"] = 1
