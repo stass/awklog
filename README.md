@@ -232,9 +232,8 @@ break or a comment between the two is a syntax error in a fact or an atom.
 After an operand, `-` subtracts, so `X-1` is `X - 1`. Expressions stand only
 in comparisons: facts, heads and the arguments of atoms hold plain terms
 (`an atom's arguments are terms`). A `_` cannot be an operand, and neither
-can a symbol, a string or an integer constant beyond 2⁵³ − 1 in magnitude,
-which is an error where it is written (`symbol foo cannot be an operand of
-'+'`). An `=` with an unbound
+can a symbol or a string, which is an error where it is written (`symbol foo
+cannot be an operand of '+'`). An `=` with an unbound
 variable on one side assigns it (see Semantics below); every other
 comparison only tests.
 
@@ -305,8 +304,8 @@ is written (see [Semantics](#semantics)).
 string must spell an integer literal as the lexer reads one: decimal
 digits, leading zeros allowed, with a `-` directly before them or not; no
 `+`, no space, no fraction or exponent. The value must lie within
-±(2⁵³ − 1), the range arithmetic is exact on, and an integer argument is
-its own value under the same bound. Any other value fails the run where
+±(2⁵³ − 1), the range of every integer (see [Numbers](#numbers)), and an
+integer argument is its own value. Any other value fails the run where
 the call is written: `value of integer is the string "12a", not the
 spelling of an integer`, `value of integer is the string
 "9007199254740992", outside the exact integer range`, `value of integer is
@@ -455,9 +454,8 @@ there.
 
 Each declaration is checked as it is read: a relation is declared at most
 once, whatever the arity (`relation status is declared twice`); its column
-names are distinct (`column name repeats: task`); an interval is not empty (`empty interval 100..0`) and its bounds
-are within ±(2⁵³ − 1), so that comparing a value with them is exact
-(`interval bound outside the exact integer range`). A clause names columns
+names are distinct (`column name repeats: task`); an interval is not empty
+(`empty interval 100..0`). A clause names columns
 of its declaration (`manager has no column staff`), each once; a key of
 every column is refused, since a relation never holds a row twice (`lone
 per (to, from) names every column of edge, so it always holds`), and so is
@@ -659,8 +657,6 @@ The guard rules under Semantics below give the exact order.
   by one total order, the one `-s` sorts by:
   - integers first, then symbols, then strings;
   - integers numerically, so `9` comes before `10` and `-20` before `-3`;
-    beyond 2⁵³ they compare as the doubles they are stored as
-    (see [Numbers](#numbers));
   - symbols by spelling and strings by contents, byte by byte as unsigned
     bytes, a prefix before any longer value: `""` before `"a"` before `"ab"`,
     and `"Z"` before `"a"` before any byte above 0x7f.
@@ -671,11 +667,11 @@ The guard rules under Semantics below give the exact order.
   true for every integer and `X > 0` for every symbol and string. That holds
   for constants too: an ordering against a constant of another type is legal,
   and is decided by type.
-- **Arithmetic can fail.** Every operand and every result must be an
-  integer within ±(2⁵³ − 1), where every result is exact (see
-  [Numbers](#numbers)). A step fails on an operand that is not such an
-  integer (a symbol or a string from the data, say), on a result beyond that
-  range, and on a zero divisor. A text function fails only as described
+- **Arithmetic can fail.** Every operand must be an integer and every
+  result must lie within ±(2⁵³ − 1), the range of every integer (see
+  [Numbers](#numbers)). A step fails on an operand that is not an integer
+  (a symbol or a string from the data, say), on a result beyond that range,
+  and on a zero divisor. A text function fails only as described
   under [The language](#the-language): `substr` on a position or length
   that is no such integer, `hex` on a value or width outside its range,
   `symbol` on a value that spells no symbol, `integer` on one that spells
@@ -748,36 +744,31 @@ The guard rules under Semantics below give the exact order.
 
 ## Numbers
 
-awklog stores integers as the host awk stores numbers: IEEE-754 doubles on
-every awk it is tested with. That makes integers exact from
-−9,007,199,254,740,992 to 9,007,199,254,740,992 (±2⁵³) and **not exact
-beyond**. Outside that range, two literals that round to the same double
-become the same value:
+An integer lies within ±(2⁵³ − 1), ±9,007,199,254,740,991. awklog stores
+integers as the host awk stores numbers, IEEE-754 doubles on every awk it is
+tested with, and within that range a double holds every integer exactly, so
+each integer is one value with one spelling, and arithmetic on it is exact.
+
+A literal outside the range is an error where it is written, in a fact, a
+rule, a query, `-q` or a `#decl` interval:
 
 ```text
-$ printf 'n(9007199254740992).\nn(9007199254740993).\nn(X)?\n' | awklog
-9007199254740992
+$ printf 'n(9007199254740993).\n' | awklog
+<stdin>:1:3: error: integer 9007199254740993 is outside the exact range -9007199254740991..9007199254740991; write it as a string
 ```
 
-Very large values also print in exponent form: `12345678901234567890` comes
-out as `1.2345678901234567e+19`. A leading zero is not significant, so
-`007` and `7` are one value. A literal beyond the largest double, about
-1.8 × 10³⁰⁸, is an error where it is written.
+A step of arithmetic whose result would leave the range fails (`integer
+overflow: 9007199254740991 + 1`). The bound is one less than 2⁵³ because
+the exact sum 2⁵³ + 1 rounds to 2⁵³, so only a result strictly inside 2⁵³
+is known to be exact. A leading zero is not significant, so `007` and `7`
+are one value. `/` and `mod` are computed with `int()`, which truncates, and
+never with an awk's `%`; a computed zero is always `0`, never `-0`, and so
+is the literal `-0`.
 
-Arithmetic is exact because it never leaves ±(2⁵³ − 1),
-±9,007,199,254,740,991: every operand and every result must lie in that
-range, and a step that would leave it fails (`integer overflow:
-9007199254740991 + 1`). The bound is one less than 2⁵³ because the exact sum
-2⁵³ + 1 rounds to 2⁵³, so only a result strictly inside 2⁵³ is known to be
-exact. A larger number from the data can still be stored and compared, but
-not computed with. `/` and `mod` are computed with `int()`, which truncates,
-and never with an awk's `%`; a computed zero is always `0`, never `-0`, and
-so is the literal `-0`.
-
-If exact large numbers matter, as they do for 64-bit identifiers, hashes and
-timestamps in nanoseconds, write them as strings or symbols. Equality on
-those is exact, but an ordering compares them as text, byte by byte, and not
-as numbers: `"9" > "10"`.
+Larger numbers, such as 64-bit identifiers, hashes and timestamps in
+nanoseconds, are written as strings or symbols. Equality on those is exact,
+but an ordering compares them as text, byte by byte, and not as numbers:
+`"9" > "10"`.
 
 ## Output formats
 
@@ -997,7 +988,7 @@ prices.dl:9:18: error: operand of '*' is the symbol foo
 |---|---|
 | 0 | success, including a run that printed warnings without `-W` |
 | 1 | an error in the program or a query: syntax, safety or stratification; a violated constraint; a failed evaluation or a row a declaration refuses; a crossed [limit](#limits); with `-W`, also any warning |
-| 2 | a usage error: an unknown option, format or mode, `-E` with `-c`, `-n` or `-q`, a limit that is not a number in its range, a locale that changes how awk counts, orders or prints, or maps case for a program that calls `upper` or `lower`, or an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
+| 2 | a usage error: an unknown option, format or mode, `-E` with `-c`, `-n` or `-q`, a limit that is not a number in its range, a locale that changes how awk counts or orders text, or maps case for a program that calls `upper` or `lower`, or an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
 
 ## Running awklog.awk directly
 
@@ -1028,16 +1019,14 @@ error.
 
 Three things the wrapper does are not done without it. It runs awk with
 `LC_ALL=C`, because awklog counts columns and lengths and compares text in
-bytes and spells numbers with a decimal point, and under another locale awk
-may not: gawk counts characters under UTF-8, so a diagnostic would point at
-the wrong column; BWK awk and gawk `--posix` compare strings by the locale's
-collation, so an ordering on text could hold or fail differently (`"Z" < "a"`
-is false under `en_US.UTF-8`) and change the derived relations and the
-constraints' verdicts, not only the order `-s` prints; and every awk but
-gawk would print an integer of 2^53 or more with the decimal comma of an
-`LC_NUMERIC` such as `de_DE.UTF-8`. A direct run checks the awk in hand
-before it reads anything, and if that awk does any of this it stops with
-`awklog: the locale changes how awk counts, orders or prints; run with
+bytes, and under another locale awk may not: gawk counts characters under
+UTF-8, so a diagnostic would point at the wrong column; BWK awk and gawk
+`--posix` compare strings by the locale's collation, so an ordering on text
+could hold or fail differently (`"Z" < "a"` is false under `en_US.UTF-8`)
+and change the derived relations and the constraints' verdicts, not only
+the order `-s` prints. A direct run checks the awk in hand before it reads
+anything, and if that awk does any of this it stops with
+`awklog: the locale changes how awk counts or orders text; run with
 LC_ALL=C` and status 2. An awk that behaves as in the C locale anyway, as
 mawk does under any UTF-8 locale, runs as usual. A program that calls
 `upper` or `lower` also needs `toupper()` and `tolower()` to change the
@@ -1318,7 +1307,7 @@ hash lookup, and relations are sets for free. Two details keep that key
 honest. No string can hold a `SUBSEP` byte, which is a control byte the
 lexer refuses, and a backslash or `SUBSEP` inside a string is escaped all the
 same, as defense in depth, so no string can forge another row's key. And
-numbers are written with `%d`, or with `%.17g` beyond 2⁵³, rather than
+numbers are written with `%d`, exact on every integer in range, rather than
 leaving the spelling to the host awk.
 
 **Declarations steer nothing.** The one function that stores a tuple checks

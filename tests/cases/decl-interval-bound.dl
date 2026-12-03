@@ -1,1 +1,2 @@
+% An interval bound is an integer literal, held to the exact range like any.
 #decl big(n: 0..9007199254740992).

@@ -1,0 +1,7 @@
+% Both ends of the exact range are integers like any other: stored, compared
+% and computed with.  Leading zeros do not count against the range.
+n(9007199254740991).
+n(-9007199254740991).
+n(0009007199254740991).
+m(X, Y) :- n(X), Y = X - X / 2 * 2.
+m(X, Y)?

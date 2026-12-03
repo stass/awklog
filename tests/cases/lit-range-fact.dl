@@ -1,0 +1,4 @@
+% 2^53 is past the exact range: a double cannot tell it from 2^53 + 1, so it
+% is refused where it is written.
+n(1).
+n(9007199254740992).

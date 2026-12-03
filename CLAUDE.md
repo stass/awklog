@@ -54,8 +54,11 @@ and `tests/run.sh` runs every case under each of them, so the sweep is continuou
   empty an array. `make lint` greps for the forbidden set; keep it passing.
 - **No autovivification.** `if (a[k])` creates `a[k]`; always test with `(k in a)`.
 - **Encoding hazards.** `CONVFMT`/`OFMT` are pinned to `%.17g` and `SUBSEP` to `\034`
-  in `init()`; numbers in tuple keys go through `number_text()` (`%d` below 2^53,
-  `%.17g` above), and `value_escape()` escapes `\` and `SUBSEP` inside strings.
+  in `init()`; numbers in tuple keys go through `number_text()` (`%d`, which
+  is exact because every integer lies within +/-(2^53 - 1): the lexer
+  refuses larger literals, and `int_exact()` guards every computed value, so
+  anything new that produces an integer must call it), and `value_escape()`
+  escapes `\` and `SUBSEP` inside strings.
   Changing any of these silently corrupts tuple identity.
 - **Options travel through `ENVIRON`**, not `awk -v`, because `-v` processes escapes
   and would corrupt a query containing `\n`. The wrapper owns option parsing and

@@ -1,1 +1,0 @@
-awklog: the locale changes how awk counts, orders or prints; run with LC_ALL=C

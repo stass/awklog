@@ -1,0 +1,1 @@
+lit-range-rule.dl:4:19: error: integer 12345678901234567890 is outside the exact range -9007199254740991..9007199254740991; write it as a string

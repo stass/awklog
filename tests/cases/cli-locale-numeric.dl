@@ -1,7 +1,0 @@
-% Run directly with LC_NUMERIC set to a locale with a decimal comma, an awk
-% that heeds it (BWK awk, mawk, gawk --posix) would spell this integer, too
-% large to print with %d, as 1,2345678901234568e+20, so it is refused before
-% it reads the program.  gawk ignores LC_NUMERIC unless asked not to, runs it,
-% and must print a decimal point.
-n(123456789012345678901).
-n(X)?

@@ -1,7 +1,0 @@
-% A number from the data beyond 2^53 - 1 is a value like any other, and
-% compares as one, but it cannot be an operand.
-m(9007199254740992).
-big(M) :- m(M), M > 9007199254740991.
-twice(M) :- m(M), M - 1 > 0.
-big(M)?
-twice(M)?

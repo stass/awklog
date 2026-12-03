@@ -1,0 +1,5 @@
+% A literal in a rule body is refused like one in a fact, whatever role it
+% plays.
+n(1).
+p(X) :- n(X), X < 12345678901234567890.
+p(X)?

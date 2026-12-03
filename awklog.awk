@@ -91,8 +91,8 @@ function init(   code) {
 		PRINTABLE = PRINTABLE sprintf("%c", code)
 
 	if (!locale_like_c())
-		usage_error("the locale changes how awk counts, orders or " \
-			"prints; run with LC_ALL=C")
+		usage_error("the locale changes how awk counts or orders " \
+			"text; run with LC_ALL=C")
 
 	# How stderr_line() spells every other byte, built once the locale is
 	# known to keep to bytes, so that %c of a code above 127 is one byte.
@@ -288,18 +288,15 @@ function init(   code) {
 }
 
 # Columns, lengths and the order of text are all counted and compared in
-# bytes, and a number is spelled with a decimal point.  The wrapper runs awk
-# with LC_ALL=C; a direct run inherits the caller's locale, under which gawk
-# counts "\303\251" (e-acute in UTF-8) as one character, BWK awk and gawk
-# --posix collate "a" before "Z" and the e-acute before "z", and every awk
-# but gawk spells a large integer in number_text() with a decimal comma when
-# LC_NUMERIC asks for one.  So the awk in hand is probed instead of the
+# bytes.  The wrapper runs awk with LC_ALL=C; a direct run inherits the
+# caller's locale, under which gawk counts "\303\251" (e-acute in UTF-8) as
+# one character, and BWK awk and gawk --posix collate "a" before "Z" and the
+# e-acute before "z".  So the awk in hand is probed instead of the
 # locale's name: mawk keeps to bytes under any LC_CTYPE or LC_COLLATE, and so
 # does many an awk under C.UTF-8.  Case mapping is probed apart, by
 # case_map_ascii(), and only for a program that calls upper or lower.
 function locale_like_c() {
-	return length("\303\251") == 2 && "Z" < "a" && "\303\251" > "z" &&
-	    sprintf("%.17g", 1.5) == "1.5"
+	return length("\303\251") == 2 && "Z" < "a" && "\303\251" > "z"
 }
 
 # Whether toupper() and tolower() map the ASCII letters and leave every other
@@ -924,13 +921,10 @@ function value_escape(s,   out, c, i) {
 }
 
 # The encoded spelling of a number is built explicitly rather than left to the
-# host's number->string rule: below 2^53 %d is exact, and above it a host's %d
-# may convert through an integer type too narrow to hold the value, so those go
-# through %.17g, which round-trips a double.
+# host's number->string rule.  Every integer the engine holds lies within
+# +/-(2^53 - 1), where %d is exact on every awk.
 function number_text(v) {
-	if (v == int(v) && v < 9007199254740992 && v > -9007199254740992)
-		return sprintf("%d", v)
-	return sprintf("%.17g", v)
+	return sprintf("%d", v)
 }
 
 # Whether arithmetic may take or yield the number x.  Every integer of
@@ -1799,15 +1793,15 @@ function expr_emit_term(e) {
 
 # An operand of op that is the single step "from" -- so a lone term -- is
 # refused here when it could never be an integer arithmetic takes: a _,
-# which has no value, or a symbol, a string or an integer constant beyond
-# the exact range.  A compound operand, the result of an operator or a call,
-# and a variable are checked when evaluation reads them.
+# which has no value, or a symbol or a string.  A compound operand, the
+# result of an operator or a call, and a variable are checked when
+# evaluation reads them.
 function expr_check_term(r, e, from, op,   v) {
 	expr_check_wild(r, e, from, "an operand of '" op "'")
 	if (expr_n[e] != from || expr_op[e, from] == "v")
 		return
 	v = expr_arg[e, from]
-	if (substr(v, 1, 1) != "n" || !int_exact(substr(v, 3) + 0))
+	if (substr(v, 1, 1) != "n")
 		die(source_where(expr_line[e, from], expr_col[e, from]),
 			"error: " value_noun(v) " cannot be an operand of '" \
 			op "'")
@@ -1869,18 +1863,33 @@ function term_from_token(r, sign, ln, col,   k) {
 		pt_kind = 3
 		pt_val = value_encode("q", tok_text)
 	} else if (k == "INT") {
-		# A literal past the largest double becomes infinity, which each
-		# awk spells its own way ("inf", "+inf") and mawk reads back as
-		# 0, so it would be neither one value nor one spelling.
-		if (tok_text + 0 > 1.7976931348623157e308)
-			die(source_where(ln, col), "error: integer literal " \
-				"out of range: beyond the largest double, about 1.8e308")
+		# Beyond this range a double no longer holds every integer, so
+		# two literals could become one value, and arithmetic could not
+		# take the one stored.  Refusing it here keeps every integer in
+		# the store exact.  2^53, one past the bound, is itself a double,
+		# so any literal above the bound rounds to at least 2^53 and the
+		# test on the rounded value is exact.
+		if (!int_exact(tok_text + 0))
+			die(source_where(ln, col), "error: integer " \
+				literal_shown(sign, tok_text) " is outside the exact " \
+				"range " number_text(-INT_EXACT_MAX) ".." \
+				number_text(INT_EXACT_MAX) \
+				"; write it as a string")
 		pt_kind = 4
 		pt_val = value_encode("n", sign tok_text)
 	} else {
 		die(source_where(tok_ln, tok_col),
 			"syntax error: expected a term, found " token_desc(tok_kind, tok_text))
 	}
+}
+
+# How a diagnostic quotes an integer literal, sign ("" or "-") and digits.  A
+# run of digits is not capped as a word is, so one longer than any text is
+# described rather than repeated.
+function literal_shown(sign, digits) {
+	if (byte_count(digits) > TEXT_LIMIT)
+		return "of " byte_count(digits) " digits"
+	return sign digits
 }
 
 # Each variable becomes a small integer slot, numbered in order of first
@@ -2134,18 +2143,13 @@ function decl_parse_interval(d, k,   where, lo, hi) {
 	decl_col_hi[d, k] = hi
 }
 
-# An interval's bound: an integer term, within the exact range so that the
-# store's comparisons with it are exact.
-function decl_parse_bound(   v) {
+# An interval's bound: an integer term.
+function decl_parse_bound() {
 	if (lex_peek() != "-" && pk_kind != "INT")
 		die(source_where(pk_ln, pk_col), "syntax error: expected an " \
 			"integer, found " token_desc(pk_kind, pk_text))
 	parse_term(0)
-	v = substr(pt_val, 3) + 0
-	if (!int_exact(v))
-		die(source_where(pt_ln, pt_col),
-			"error: interval bound outside the exact integer range")
-	return v
+	return substr(pt_val, 3) + 0
 }
 
 # Once every statement is parsed, gives each domain-typed column its base
@@ -4285,24 +4289,12 @@ function expr_eval(e,   stack, depth, j, op, a, b, argc) {
 }
 
 # The number an encoded value holds, or a failure naming its role (what)
-# when it is not an integer arithmetic may take: a symbol or a string from
-# the data or from a call, or a number from the data beyond the exact range.
-function arith_operand(e, j, v, what,   why) {
-	why = int_problem(v)
-	if (why != "")
-		fail(e, j, what why)
-	return substr(v, 3) + 0
-}
-
-# Why encoded value v is no integer arithmetic may take, as the end of a
-# sentence about it, or "" when it is one.
-function int_problem(v,   x) {
+# when it is not an integer: a symbol or a string from the data or from a
+# call.
+function arith_operand(e, j, v, what) {
 	if (substr(v, 1, 1) != "n")
-		return " is the " value_noun(v)
-	x = substr(v, 3) + 0
-	if (!int_exact(x))
-		return " is " number_text(x) ", outside the exact integer range"
-	return ""
+		fail(e, j, what " is the " value_noun(v))
+	return substr(v, 3) + 0
 }
 
 # a op b for two exact integers, or a failure.
@@ -4468,15 +4460,15 @@ function spells_symbol(v,   tag, t) {
 
 # The integer v holds or spells: an integer, which is its own value, or a
 # string the lexer would read as an integer literal, an optional "-" joined
-# to decimal digits.  Either must lie in the range arithmetic takes, so that
-# the result can be computed with.
+# to decimal digits.  Only a string is checked against the range arithmetic
+# takes; every stored integer already lies within it.
 function text_integer(e, j, v,   tag) {
 	if (spells_integer(v))
 		return value_encode("n", value_text(v))
 	tag = substr(v, 1, 1)
 	if (tag == "s")
 		fail(e, j, "value of integer is the " value_noun(v))
-	if (tag == "n" || digits_signed(value_text(v))) {
+	if (digits_signed(value_text(v))) {
 		# Digits over the text limit are not quoted back, so one bad value
 		# cannot make a diagnostic line that long.
 		if (tag == "q" && byte_count(value_text(v)) > TEXT_LIMIT)
@@ -4492,12 +4484,12 @@ function text_integer(e, j, v,   tag) {
 		", not the spelling of an integer")
 }
 
-# 1 when integer() accepts v, an exact integer or a string that spells one,
-# else 0, so that a rule can test a computed text before it converts it.
+# 1 when integer() accepts v, an integer or a string that spells one, else 0,
+# so that a rule can test a computed text before it converts it.
 function spells_integer(v,   tag, t) {
 	tag = substr(v, 1, 1)
 	if (tag == "n")
-		return int_exact(substr(v, 3) + 0)
+		return 1
 	if (tag != "q")
 		return 0
 	t = value_text(v)
@@ -4541,8 +4533,7 @@ function text_hex(e, j, v, width_v,   x, width, digits, d) {
 
 # The integer an encoded value holds, or a failure naming its role (what)
 # when it is no integer from low to high.  One message covers both ends of
-# the range, so 2^53, which 2^53 + 1 also rounds to, is refused in the
-# same words as -1.
+# the range, since a too-small and a too-large value need the same fix.
 function hex_operand(e, j, v, what, low, high,   x) {
 	if (substr(v, 1, 1) != "n")
 		fail(e, j, what " is the " value_noun(v))
@@ -4691,10 +4682,9 @@ function agg_add(r, i, a, v,   fn) {
 # addition.  agg_low and agg_mid then stay below 2^26 and agg_high grows by
 # at most 3 a tuple, so every limb is exact; only the total is checked
 # against the exact range (agg_result()).
-function agg_sum_add(r, i, v,   why, x, c, h, l) {
-	why = int_problem(v)
-	if (why != "")
-		agg_fail(r, i, "operand of sum" why)
+function agg_sum_add(r, i, v,   x, c, h, l) {
+	if (substr(v, 1, 1) != "n")
+		agg_fail(r, i, "operand of sum is the " value_noun(v))
 	x = substr(v, 3) + 0
 	h = floor_div(x, SUM_LIMB)
 	l = x - h * SUM_LIMB
@@ -4987,7 +4977,7 @@ function found_clear() {
 # and a symbol never sorts by how it happens to look.  The order is relic's:
 #
 #	- across types, integers before symbols before strings;
-#	- integers numerically, beyond 2^53 included, as the doubles they are;
+#	- integers numerically;
 #	- symbols by spelling and strings by contents, bytewise as unsigned
 #	  bytes, a prefix before any longer value.
 #

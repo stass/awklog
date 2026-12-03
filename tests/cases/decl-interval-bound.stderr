@@ -1,1 +1,1 @@
-decl-interval-bound.dl:1:17: error: interval bound outside the exact integer range
+decl-interval-bound.dl:2:17: error: integer 9007199254740992 is outside the exact range -9007199254740991..9007199254740991; write it as a string
