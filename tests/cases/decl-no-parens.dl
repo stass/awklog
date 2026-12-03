@@ -1,0 +1,14 @@
+% A declaration without columns may leave out "()", as a fact or an atom
+% may: "#decl started." is "#decl started().", and a multiplicity clause
+% can follow the name directly.  Both forms name the same relation, so a
+% fact written either way conforms to it.
+#decl started.
+#decl stopped.
+#decl done one.
+#decl edge(from: symbol, to: symbol).
+edge(a, b).
+started.
+done() :- edge(a, b).
+started()?
+stopped?
+done?

@@ -1,0 +1,8 @@
+% -E writes a relation declared without "()" like one declared with it:
+% name/0, then true or false.
+#decl edge(from: symbol, to: symbol).
+#decl linked one.
+#decl looped.
+edge(a, b).
+linked :- edge(_, _).
+looped :- edge(X, X).

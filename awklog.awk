@@ -1946,9 +1946,9 @@ function expect(kind, what) {
 #	decl_mul_col[d, j]	the column of "some per c" or "one per c"
 #	decl_mul_text[d, j]	the clause as messages quote it
 
-# declaration := "#decl" name "(" [column ("," column)*] ")"
+# declaration := "#decl" name ["(" [column ("," column)*] ")"]
 #	[clause ("," clause)*] "."
-function decl_parse(query_only,   d, seen, clauses) {
+function decl_parse(query_only,   d, seen, clauses, what) {
 	lex_next()
 	if (query_only)
 		die(source_where(tok_ln, tok_col),
@@ -1964,20 +1964,28 @@ function decl_parse(query_only,   d, seen, clauses) {
 	decl_name[d] = tok_text
 	decl_arity[d] = 0
 	decl_mul_n[d] = 0
-	expect("(", "'('")
-	while (lex_peek() != ")") {
-		if (decl_arity[d] > 0)
-			expect(",", "',' or ')'")
-		decl_arity[d]++
-		decl_parse_column(d, decl_arity[d], seen)
+	# Like an atom, a declaration with no columns may leave out "()".  Then
+	# the next word could also have been meant as a column, so an error
+	# there names "(" among what was expected.
+	what = "'('"
+	if (lex_peek() == "(") {
+		what = ""
+		lex_next()
+		while (lex_peek() != ")") {
+			if (decl_arity[d] > 0)
+				expect(",", "',' or ')'")
+			decl_arity[d]++
+			decl_parse_column(d, decl_arity[d], seen)
+		}
+		lex_next()
 	}
-	lex_next()
 	for (clauses = 0; lex_peek() != "."; clauses++) {
-		if (clauses > 0)
+		if (clauses > 0) {
 			expect(",", "',' or '.'")
-		else if (pk_kind != "IDENT")
-			expect(".", "'.'")
-		decl_parse_clause(d)
+			what = ""
+		} else if (pk_kind != "IDENT")
+			expect(".", (what == "" ? "" : what " or ") "'.'")
+		decl_parse_clause(d, what)
 	}
 	lex_next()
 }
@@ -1985,13 +1993,15 @@ function decl_parse(query_only,   d, seen, clauses) {
 # clause := ("lone" | "one" | "some") ["per" columns], as clause j of
 # declaration d.  The words are Alloy's multiplicities: lone is at most one
 # row, some at least one, one exactly one.  The columns are kept as a
-# projection mask, which is also what two clauses must not share.
-function decl_parse_clause(d,   where, j, n, text) {
+# projection mask, which is also what two clauses must not share.  what,
+# when not empty, is another token that was also expected here.
+function decl_parse_clause(d, what,   where, j, n, text) {
 	lex_next()
 	where = source_where(tok_ln, tok_col)
 	if (tok_kind != "IDENT" ||
 	    (tok_text != "lone" && tok_text != "one" && tok_text != "some"))
-		die(where, "syntax error: expected lone, one or some, found " \
+		die(where, "syntax error: expected " \
+			(what == "" ? "" : what ", ") "lone, one or some, found " \
 			token_desc(tok_kind, tok_text))
 	j = ++decl_mul_n[d]
 	decl_mul_word[d, j] = tok_text

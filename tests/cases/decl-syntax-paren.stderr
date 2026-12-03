@@ -1,1 +1,1 @@
-decl-syntax-paren.dl:2:12: syntax error: expected '(', found '.'
+decl-syntax-paren.dl:3:12: syntax error: expected '(', lone, one or some, found 'from'

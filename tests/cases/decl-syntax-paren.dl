@@ -1,2 +1,3 @@
-% A declaration always has parentheses, even with no columns.
-#decl ready.
+% Without parentheses a declaration has no columns, so a column list that
+% opens without its "(" is read as a multiplicity clause and refused.
+#decl edge from: symbol, to: symbol).

@@ -391,7 +391,7 @@ constraints in a program may share a label. A label may stand only before
 #decl status(task: symbol, state: symbol).
 #decl priority(task: symbol, level: 0..100).
 #decl title(task: symbol, text: string).
-#decl initialized().
+#decl initialized.
 ```
 
 A column's type is `integer` (any integer the language accepts), an
@@ -409,7 +409,9 @@ Here `enrolled(ann, phy101)` is refused unless `course/2` has a row for
 `phy101`. A domain-typed column takes the base type of the domain's first
 column, followed through domains if that column names one in turn. A
 column name is any word, capitalized or not (`#decl edge(From: symbol, To:
-symbol).`). A declaration always has parentheses, even with no columns. It applies to the
+symbol).`). A declaration without columns may leave out its parentheses,
+as a fact or an atom may: `#decl initialized.` is `#decl initialized().`,
+and `#decl done one.` is `#decl done() one.`. A declaration applies to the
 predicate of its name and arity, and only declared relations are checked:
 a relation without a declaration takes any value in any column, as before.
 `#` followed directly by a name is a directive, `#decl` is the only one
