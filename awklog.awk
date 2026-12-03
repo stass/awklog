@@ -1445,9 +1445,11 @@ function load_facts(   r, p, n, k, name, argv) {
 # ---------------------------------------------------------------- checks ---
 #
 # Safety is decided statically and independently of the order the body is
-# written in, because the evaluator reorders literals: the set of slots a
-# positive body literal can bind is collected over the whole body first, and
-# the head, every negation and every comparison are then measured against it.
+# written in, because the evaluator reorders literals.  The same pass fixes
+# the part of that order the text alone decides: which literals the planner
+# may place among the positive atoms (phase 1), and which run after them, in
+# the tail, in an order that depends on the statement's text and not on the
+# data.
 
 function check_program(   r) {
 	for (r = 1; r <= rule_n; r++)
@@ -1457,8 +1459,11 @@ function check_program(   r) {
 	check_unused()
 }
 
-function check_rule_safety(r,   bound, i, k, kind) {
-	# Every slot bound by a positive body literal.
+# Every slot a positive literal binds starts out bound.  A test that cannot
+# fail and reads only those slots is phase 1.  Every other literal waits in
+# pending until the closure places it in the tail; one it never places is
+# unsafe, and so is a head over a slot nothing binds.
+function check_rule_safety(r,   bound, pending, placed, np, i, k) {
 	for (i = 1; i <= rule_body_n[r]; i++) {
 		if (rule_lit_kind[r, i] != 1)
 			continue
@@ -1466,30 +1471,111 @@ function check_rule_safety(r,   bound, i, k, kind) {
 			if (term_kind[r, i, k] == 1)
 				bound[term_val[r, i, k]] = 1
 	}
+	np = 0
 	for (i = 1; i <= rule_body_n[r]; i++) {
-		kind = rule_lit_kind[r, i]
-		# Negation is membership of the values at its bound positions,
-		# so every argument but a _ must already be bound; = is a
-		# filter and not a binder, so it needs no special case.
-		if (kind == 2)
-			check_bound_terms(r, i, bound,
-				"'not " predicate_label(rule_lit_pred[r, i]) "'")
-		else if (kind == 3)
-			check_bound_terms(r, i, bound,
-				"comparison '" rule_lit_op[r, i] "'")
+		if (rule_lit_kind[r, i] == 1)
+			continue
+		if (!((r, i) in lit_fallible) &&
+		    lit_first_unbound(r, i, bound) == 0)
+			continue
+		pending[++np] = i
 	}
+	safety_closure(r, bound, pending, np, placed)
+	for (i = 1; i <= np; i++)
+		if (!(pending[i] in placed))
+			unsafe_literal(r, pending[i], bound)
 	check_head_safety(r, bound)
 }
 
-function check_bound_terms(r, i, bound, what,   k, s) {
+# Appends ready pending literals to the tail, rule_tail[r, 1..rule_tail_n[r]],
+# until none is ready.  What an assignment assigns is bound for every literal
+# placed after it.
+function safety_closure(r, bound, pending, np, placed,   i, k) {
+	rule_tail_n[r] = 0
+	while ((i = closure_next(r, pending, np, placed, bound)) > 0) {
+		placed[i] = 1
+		lit_tail[r, i] = 1
+		rule_tail[r, ++rule_tail_n[r]] = i
+		k = closure_side
+		if (k == 0)
+			continue
+		lit_assign[r, i] = term_val[r, i, k]
+		lit_assign_from[r, i] = 3 - k
+		bound[term_val[r, i, k]] = 1
+	}
+}
+
+# The next literal of the tail: the first ready one that cannot fail, in
+# source order, else the first ready one that can, else 0.  Ready means an
+# "=" that can assign, or a literal whose slots are all bound.  So a guard
+# runs as soon as its variables are bound, before any later division it
+# protects, while a literal that can fail runs only when no ready literal
+# that cannot is left, the first such in source order.  The
+# chosen literal's lit_assign_side() comes back through the global
+# closure_side, an out parameter, so the caller need not compute it again.
+function closure_next(r, pending, np, placed, bound,   j, i, side, fallible,
+    fallible_side) {
+	fallible = 0
+	fallible_side = 0
+	for (j = 1; j <= np; j++) {
+		i = pending[j]
+		if (i in placed)
+			continue
+		side = lit_assign_side(r, i, bound)
+		if (side == 0 && lit_first_unbound(r, i, bound) != 0)
+			continue
+		if (!((r, i) in lit_fallible)) {
+			closure_side = side
+			return i
+		}
+		if (fallible == 0) {
+			fallible = i
+			fallible_side = side
+		}
+	}
+	closure_side = fallible_side
+	return fallible
+}
+
+# Which operand of literal i is the variable it assigns: one side of an "="
+# is a named variable not yet bound, and every variable of the other side is
+# bound.  0 when it assigns nothing.  At most one side can qualify, since the
+# other side then holds an unbound variable.  A _ is never assigned: nothing
+# could read the value.
+function lit_assign_side(r, i, bound,   k, s) {
+	if (rule_lit_kind[r, i] != 3 || rule_lit_op[r, i] != "=")
+		return 0
+	for (k = 1; k <= 2; k++) {
+		if (term_kind[r, i, k] != 1)
+			continue
+		s = term_val[r, i, k]
+		if (rule_var_name[r, s] == "" || (s in bound))
+			continue
+		if (operand_first_unbound(r, i, 3 - k, bound) == 0)
+			return k
+	}
+	return 0
+}
+
+# The first slot of literal i, in source order, that is not in bound, or 0.
+function lit_first_unbound(r, i, bound,   k, s) {
 	for (k = 1; k <= rule_lit_arity[r, i]; k++) {
 		s = operand_first_unbound(r, i, k, bound)
-		if (s == 0)
-			continue
-		die(source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
-			"error: unsafe " rule_noun(r) ": variable '" var_display(r, s) \
-			"' in " what " is not bound by a positive body literal")
+		if (s > 0)
+			return s
 	}
+	return 0
+}
+
+function unsafe_literal(r, i, bound,   what) {
+	if (rule_lit_kind[r, i] == 2)
+		what = "'not " predicate_label(rule_lit_pred[r, i]) "'"
+	else
+		what = "comparison '" rule_lit_op[r, i] "'"
+	die(source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
+		"error: unsafe " rule_noun(r) ": variable '" \
+		var_display(r, lit_first_unbound(r, i, bound)) "' in " what \
+		" is not bound by a positive body literal or an assignment")
 }
 
 # The first slot of argument or operand k of literal i, in source order,
@@ -1534,11 +1620,11 @@ function check_head_safety(r, bound,   k, s, where) {
 			continue
 		if (rule_is_query[r])
 			die(where, "error: unsafe " rule_noun(r) ": variable '" \
-				var_display(r, s) \
-				"' is not bound by a positive body literal")
+				var_display(r, s) "' is not bound by a positive " \
+				"body literal or an assignment")
 		die(where, "error: unsafe rule: variable '" var_display(r, s) \
 			"' in the head of " predicate_label(rule_head_pred[r]) \
-			" is not bound by a positive body literal")
+			" is not bound by a positive body literal or an assignment")
 	}
 }
 
@@ -1954,18 +2040,20 @@ function negation_projections(r,   i, p, mask) {
 # may legally write "not penguin(X), bird(X)" and the negation has to end up
 # after the literal that binds X.
 #
-# A literal that can fail -- a comparison with an operator in it -- is left
-# out of that ordering and runs after every other literal, the fallible ones
-# in the order they are written.  The bindings that reach it are then the
-# complete ones that pass every test that cannot fail, whatever order the
-# rest took, and both engines visit every such binding of the finished
-# relations, so a run fails under one engine exactly when it fails under the
-# other, though not always at the same binding.  The price is that such a
-# literal never prunes a scan early.
+# Only phase 1 is ordered here: the positive atoms and the tests over slots
+# they bind.  The tail that check_rule_safety() fixed -- every literal that
+# can fail, and every one that reads a slot an "=" assigns -- follows as it
+# stands.  The bindings that reach the tail are then the complete ones that
+# pass every phase-1 test, whatever order phase 1 took, and the tail treats
+# each the same way every time, so a binding fails or not whichever engine
+# meets it.  Both engines visit every such binding of the finished
+# relations, so a run fails under one exactly when it fails under the other,
+# though not always at the same binding.  The price is that a tail literal
+# never prunes a scan early.
 function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
     size) {
 	n = rule_body_n[r]
-	n1 = n - rule_fallible_n[r]
+	n1 = n - rule_tail_n[r]
 	array_clear(plan_done)
 	array_clear(plan_bound)
 	np = 0
@@ -1987,7 +2075,7 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 		best = 0
 		for (i = 1; i <= n; i++)
 			if (!(i in plan_done) && rule_lit_kind[r, i] != 1 &&
-			    !((r, i) in lit_fallible) && plan_ready(r, i)) {
+			    !((r, i) in lit_tail) && plan_ready(r, i)) {
 				best = i
 				break
 			}
@@ -2011,13 +2099,13 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 				}
 			}
 		}
-		# Unreachable while check_rule_safety() has run, since it
-		# leaves every comparison and negation bound by some positive
-		# literal.  The fallback keeps the plan total rather than
-		# silently dropping a filter should that ever stop holding.
+		# Unreachable while check_rule_safety() has run, since every
+		# phase-1 test reads only slots some positive literal binds.
+		# The fallback keeps the plan total rather than silently
+		# dropping a filter should that ever stop holding.
 		if (best == 0)
 			for (i = 1; i <= n; i++)
-				if (!(i in plan_done) && !((r, i) in lit_fallible)) {
+				if (!(i in plan_done) && !((r, i) in lit_tail)) {
 					best = i
 					break
 				}
@@ -2026,9 +2114,8 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 		plan_done[best] = 1
 		plan_mark(r, best)
 	}
-	for (i = 1; i <= n; i++)
-		if ((r, i) in lit_fallible)
-			plan[++np] = i
+	for (i = 1; i <= rule_tail_n[r]; i++)
+		plan[++np] = rule_tail[r, i]
 	return n
 }
 
@@ -2073,6 +2160,10 @@ function join(r, n, pos,   i, kind, p, c, k, t, source) {
 	}
 	i = plan[pos]
 	kind = rule_lit_kind[r, i]
+	if ((r, i) in lit_assign) {
+		join_assign(r, n, pos, i)
+		return
+	}
 	if (kind == 3) {
 		if (eval_compare(r, i))
 			join(r, n, pos + 1)
@@ -2140,6 +2231,17 @@ function match_tuple(r, i, t, pos,   k, s, v) {
 		bound_at[pos, bound_n[pos]] = s
 	}
 	return 1
+}
+
+# An "=" that assigns: no literal before it in the plan binds its slot, so
+# it takes the value of the other operand, and gives it up on the way back.
+# A failure computing that value stops the run inside operand_value().
+function join_assign(r, n, pos, i,   s) {
+	s = lit_assign[r, i]
+	bind_val[s] = operand_value(r, i, lit_assign_from[r, i])
+	bind_has[s] = 1
+	join(r, n, pos + 1)
+	delete bind_has[s]
 }
 
 # bind_val is left behind: bind_has is what every read tests first, so one

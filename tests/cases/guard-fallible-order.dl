@@ -1,0 +1,7 @@
+% Of the ready fallible literals, the one written first runs first: once M
+% is bound, the division runs before D = M - 1, so the guard on D, which
+% waits for D's assignment, comes too late to protect it.
+r(10, 3).
+r(7, 1).
+bad(E) :- r(N, M), E = N / (M - 1), D = M - 1, D != 0.
+bad(E)?

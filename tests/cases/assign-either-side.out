@@ -1,0 +1,13 @@
+ann 31
+bob 42
+
+ann 60
+bob 82
+
+ann 30
+bob 41
+
+ann person
+ann member
+bob person
+bob member

@@ -1,0 +1,15 @@
+% An "=" assigns when one side is a named variable nothing else binds and
+% every variable of the other side is bound.  Either side may be the
+% variable, and the value may be a constant, a variable or an expression.
+age(ann, 30).
+age(bob, 41).
+next_age(P, N) :- age(P, A), N = A + 1.
+double_age(P, D) :- age(P, A), A * 2 = D.
+same(P, B) :- age(P, A), B = A.
+same(P, B) :- age(P, A), A = B.
+tagged(P, T) :- age(P, _), T = person.
+tagged(P, T) :- age(P, _), "member" = T.
+next_age(P, N)?
+double_age(P, D)?
+same(P, B)?
+tagged(P, T)?

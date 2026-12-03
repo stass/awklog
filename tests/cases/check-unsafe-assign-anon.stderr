@@ -1,0 +1,1 @@
+check-unsafe-assign-anon.dl:3:15: error: unsafe rule: variable '_' in comparison '=' is not bound by a positive body literal or an assignment

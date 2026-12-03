@@ -224,8 +224,9 @@ After an operand, `-` subtracts, so `X-1` is `X - 1`. Expressions stand only
 in comparisons: facts, heads and the arguments of atoms hold plain terms. A
 `_` cannot be an operand, and neither can a symbol, a string or an integer
 constant beyond 2⁵³ − 1 in magnitude, which is an error where it is written
-(`symbol foo cannot be an operand of '+'`). A comparison only tests: `=`
-does not bind a variable (see Safety below).
+(`symbol foo cannot be an operand of '+'`). An `=` with an unbound
+variable on one side assigns it (see Semantics below); every other
+comparison only tests.
 
 **Constraints** use the headless spelling of answer set programming (clingo,
 DLV): `:- body.` states that the body must have no match. It is not
@@ -253,13 +254,22 @@ rules in a file, and of literals in a body, does not change the result.
 - **Recursion** may be direct or mutual, and cyclic data is fine: evaluation
   stops when a round derives nothing new.
 - **Safety.** Every variable in a rule's head, in a negated literal, or in a
-  comparison, its expressions included, must also appear in a positive
-  literal of the same body; a `_`
-  in a negated literal is the one exception (see Existential negation below).
-  The same holds for the variables of a query or a constraint. `=` does not
-  bind a variable in this version; it only compares two values that are already
-  known. Anything else is rejected before evaluation, with the location of
-  the offending literal.
+  comparison, its expressions included, must be bound: by a positive literal
+  of the same body, or by an assignment (below). A `_` in a negated literal
+  is the one exception (see Existential negation below). The same holds for
+  the variables of a query or a constraint. Anything else is rejected before
+  evaluation, with the location of the offending literal.
+- **`=` binds an unbound variable.** When one side of `=` is a named
+  variable that nothing else binds, and every variable of the other side is
+  bound, the `=` assigns that variable the other side's value:
+  `next_level(C, M) :- level(C, L), M = L + 1.` Either side may be the
+  variable (`L * 2 = M` assigns `M`), and the value may be a constant, a
+  variable or an expression. Assignments may feed one another in any written
+  order, as in `X = Y + 1, Y = Z * 2, n(Z)`. An `=` whose sides are both
+  bound only compares them. `X = X + 1`, two `=` that each wait for
+  the other, and `_ = 3` assign nothing, and are unsafe. A negation or a
+  comparison over an assigned variable runs after the assignment, wherever
+  it is written.
 - **Stratified negation.** `not p(X)` is true when that row is absent from
   `p`, and awklog arranges for `p` to be complete before any rule that negates
   it runs. A program in which a predicate depends on itself through a
@@ -299,9 +309,12 @@ rules in a file, and of literals in a body, does not change the result.
   operator never fails, and it runs as soon as its variables are bound,
   before every comparison with one, wherever it is written: so in
   `ratio(N, D), N / D > 3, D != 0` the guard `D != 0` keeps the zero
-  divisor away from the division. Comparisons with an operator run last, in
-  the order they are written, so one of them guards the next only when it
-  is written first.
+  divisor away from the division. Comparisons with an operator run last: each
+  time, the first one written whose inputs are bound runs next, so one of
+  them guards another only when it runs first. A guard over a variable an assignment computes runs as
+  soon as that assignment has, so in `r(N, M), Q = N / D, D != 0, D = M - 1`
+  the guard still protects the division; but `E = N / (M - 1)` written
+  before `D = M - 1, D != 0` runs first and is not protected.
 - **An undefined predicate is empty.** A predicate used in a body or query but
   given no facts and no rules is treated as an empty relation, with a warning
   on standard error. This lets a program run when the file holding some of its
@@ -408,7 +421,7 @@ program read from standard input is called `<stdin>`, and a query given with
 
 ```text
 bad.dl:2:8: syntax error: expected ')', found 'c'
-rules.dl:1:1: error: unsafe rule: variable 'X' in the head of p/1 is not bound by a positive body literal
+rules.dl:1:1: error: unsafe rule: variable 'X' in the head of p/1 is not bound by a positive body literal or an assignment
 <stdin>:1:1: error: program contains recursion through negation: a/1
 <query>:1:8: syntax error: expected a term, found end of input
 ```
@@ -606,6 +619,10 @@ Nothing is refunded. Past the cell limit, `-L` (2,097,152 by default, at most
 loop.dl:2:1: error: more than 2097152 cells in stratum 0; the program may not terminate or needs -L
 ```
 
+A rule that computes a new value every round, such as
+`n(Y) :- n(X), Y = X + 1.`, never reaches a fixpoint, and the cell limit is
+what stops it.
+
 Evaluating a stratum, the error is located at the stratum's first rule and
 names its number, which the program text fixes, so both engines report the
 same crossing; afterwards it is located at the constraint or query. A rule
@@ -700,9 +717,14 @@ with the file and line number each came from. All the real work happens in
    becomes a small numbered slot, so evaluation never looks up a name.
 2. **Load facts** into the tuple store (below).
 3. **Check safety.** For each rule, collect every variable that some positive
-   literal binds, then insist that every variable in the head, in a negation
-   (a `_` there aside) and in a comparison, expressions included, is among
-   them. This ignores the
+   literal binds. A comparison or negation over those alone that cannot fail
+   is a filter the planner may place among the positive literals. Every
+   other one waits, and a closure then appends to a fixed *tail* the first
+   waiting literal that is ready, one that cannot fail before one that can,
+   in source order, until none is: an `=` is ready when it can assign, and
+   anything else when its variables (a negation's `_` aside) are bound. What
+   an assignment assigns counts as bound from then on. A literal left over,
+   or a head variable never bound, is unsafe. This ignores the
    order the body is written in, because evaluation reorders it anyway. The
    same stage warns about a predicate that is read but never defined, and
    one that is derived but never read.
@@ -774,15 +796,19 @@ its delta. Before each run of a rule, the body is reordered: filters go first
 as soon as their variables are bound, then the positive literal with the
 most bound arguments, then the smallest relation, then the earliest in the
 source. The tie-breaks make the order deterministic, and indexes do not
-change it. A comparison with an operator in it is left out of that
-reordering and runs after every other literal, those with an operator in the
-order they are written. That gives up pruning: in `p(X, Y) :- n(X), m(Y),
+change it. The tail that the safety check fixed, every comparison with an
+operator in it and every literal that reads an assigned variable, is left
+out of that reordering and runs after every positive literal, in the tail's
+order. An assignment there binds its variable, recurses into the rest of
+the tail, and unbinds it. That gives up pruning: in `p(X, Y) :- n(X), m(Y),
 X + 1 > 5.` the test cannot cut `n` down before `m` is scanned. In exchange,
-the bindings that reach a literal that can fail are the complete ones that
-pass every test that cannot, whatever order the rest took, and both
-evaluators visit every such binding of the finished relations, since a
-failed binding derives nothing. That is why a program fails under one
-evaluator exactly when it fails under the other. The run stops at the first
+the bindings that reach the tail are the complete ones that pass every
+test placed before it, whatever order those took, and the tail's order
+depends on the program's text alone, so each such binding fails or not
+whichever evaluator meets it. Both evaluators visit every such binding of
+the finished relations, since a failed binding derives nothing. That is why
+a program fails under one evaluator exactly when it fails under the other,
+assignments or not. The run stops at the first
 failure it meets, and which one that is depends on the order an evaluator
 reaches the bindings in, so two evaluators may report different ones.
 
@@ -802,7 +828,6 @@ loop.
 - An interactive mode. `-q`, `-v` and repeated runs cover the same ground,
   and keeping the engine batch-only means an error always ends the run.
 - Aggregates (`count`, `min`, …), floating point.
-- Binding a variable with `=`: `=` only compares.
 - JSON output.
 
 ## Development

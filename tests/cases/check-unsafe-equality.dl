@@ -1,4 +1,4 @@
-% = is a filter, never a binder, so an unbound left-hand side is unsafe
-% exactly as it would be in any other comparison.
+% "Y = foo" would assign Y, but "Y = Z" with neither side bound is unsafe,
+% as an unbound operand is in any other comparison.
 q(1).
-p(X) :- q(X), Y = foo.
+p(X) :- q(X), Y = Z.

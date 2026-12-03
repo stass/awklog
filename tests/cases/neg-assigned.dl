@@ -1,0 +1,13 @@
+% A negation over an assigned variable runs after the assignment, wherever
+% it is written.  A course's next level is free when no course of that
+% subject sits at it.
+course(math, 1, algebra).
+course(math, 2, calculus).
+course(art, 1, drawing).
+course(art, 3, sculpture).
+free(S, L) :- course(S, K, _), L = K + 1, not course(S, L, _).
+free_first(S, L) :- not course(S, L, _), L = K + 1, course(S, K, _).
+free_named(S, L) :- course(S, K, N), L = K + 1, not course(S, L, N).
+free(S, L)?
+free_first(S, L)?
+free_named(S, L)?

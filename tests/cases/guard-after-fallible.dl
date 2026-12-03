@@ -1,0 +1,8 @@
+% A guard on a variable that a fallible "=" assigns runs right after it,
+% and so protects every fallible literal placed after that.
+r(10, 3).
+r(7, 1).
+q(Q) :- r(N, M), Q = N / D, D != 0, D = M - 1.
+p(Q) :- r(N, M), Q = N / E, E = D * 1, D != 0, D = M - 1.
+q(Q)?
+p(Q)?

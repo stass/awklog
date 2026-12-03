@@ -1,0 +1,10 @@
+% Assignments may feed each other and may be written in any order: each runs
+% once what it reads is bound.
+n(1).
+n(2).
+a(X) :- X = Y + 1, Y = Z * 2, n(Z).
+b(X) :- n(Z), Y = Z * 2, X = Y + 1.
+c(X) :- Y = Z * 2, n(Z), X = Y + 1.
+a(X)?
+b(X)?
+c(X)?

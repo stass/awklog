@@ -1,0 +1,5 @@
+% Two "=" that would each assign from the other bind nothing: neither has a
+% bound side to start from.
+n(1).
+p(X) :- n(Z), X = Y, Y = X.
+p(X)?

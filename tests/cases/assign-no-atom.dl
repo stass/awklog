@@ -1,0 +1,4 @@
+% A body of assignments alone binds everything it needs: the rule is safe
+% and derives one row.
+answer(X) :- X = 6 * 7.
+answer(X)?

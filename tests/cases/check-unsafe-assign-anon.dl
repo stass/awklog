@@ -1,0 +1,4 @@
+% A _ is never assigned: nothing could read its value.
+n(1).
+p(X) :- n(X), _ = 3.
+p(X)?

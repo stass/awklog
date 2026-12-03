@@ -1,0 +1,4 @@
+% An "=" cannot assign a variable from an expression that reads it.
+n(1).
+p(X) :- n(Z), X = X + Z.
+p(X)?

@@ -1,0 +1,5 @@
+% A rule that computes a new value every round never reaches a fixpoint; the
+% cell limit stops it.
+n(0).
+n(Y) :- n(X), Y = X + 1.
+n(X)?
