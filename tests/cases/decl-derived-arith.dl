@@ -1,0 +1,8 @@
+% A row a rule derives is checked when it is stored: an arithmetic result
+% outside the interval stops the run at the rule.
+#decl grade(student: symbol, score: 0..100).
+#decl curved(student: symbol, score: 0..100).
+grade(ann, 90).
+grade(bob, 96).
+curved(S, C) :- grade(S, G), C = G + 5.
+curved(S, C)?

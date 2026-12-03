@@ -1,0 +1,1 @@
+decl-derived-aggregate.dl:9:1: error: roster(cs101, "ann,bob"): column names holds integers, not the string "ann,bob"

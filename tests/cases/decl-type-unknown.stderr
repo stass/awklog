@@ -1,0 +1,1 @@
+decl-type-unknown.dl:1:34: error: unknown type int: a column holds integer, symbol, string or an interval lo..hi

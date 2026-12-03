@@ -1,0 +1,7 @@
+% A declaration does not define its relation: reading one that no fact
+% or rule defines still draws the warning.
+#decl edge(from: symbol, to: symbol).
+node(a).
+reach(X) :- node(X).
+reach(Y) :- reach(X), edge(X, Y).
+reach(X)?

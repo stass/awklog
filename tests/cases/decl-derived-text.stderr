@@ -1,0 +1,1 @@
+decl-derived-text.dl:6:1: error: short("cs"): column code holds symbols, not the string "cs"

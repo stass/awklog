@@ -1,0 +1,11 @@
+% A constant of the wrong type under != or in a negated atom over a declared
+% column makes the literal always true: a warning, and the run goes on.
+#decl age(name: symbol, years: integer).
+#decl banned(years: integer).
+age(ann, 30).
+age(bob, 12).
+banned(12).
+named(P) :- age(P, Y), Y != old.
+open(P) :- age(P, _), not banned(young).
+named(P)?
+open(P)?

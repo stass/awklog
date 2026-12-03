@@ -1,0 +1,1 @@
+decl-static-variable.dl:6:22: error: variable 'N' can never match: column years of age/2 holds integers, column name of person/1 holds symbols

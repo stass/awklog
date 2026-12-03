@@ -1,0 +1,6 @@
+% A shared variable typed by the main body is checked inside braces too.
+#decl takes(student: symbol, course: symbol).
+#decl grade(student: symbol, score: integer).
+takes(ann, cs101).
+grade(ann, 90).
+n(C, N) :- takes(_, C), N = count { grade(_, C) }.

@@ -1,0 +1,6 @@
+% A plain integer column takes any integer the language accepts; only an
+% interval bounds it.
+#decl big(n: integer).
+big(123456789012345678901234567890).
+big(9007199254740993).
+big(N)?

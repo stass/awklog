@@ -1,0 +1,4 @@
+% A string is not a symbol, even when it spells one; the row quotes it.
+#decl takes(student: symbol, course: symbol).
+takes(ann, cs101).
+takes(bob, "cs101").

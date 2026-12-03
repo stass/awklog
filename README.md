@@ -147,8 +147,8 @@ the commands worth running on it.
 
 ## The language
 
-A program is a sequence of facts, rules, constraints and queries, each ended
-by a `.` or, for a query, a `?`. Whitespace and line breaks between tokens do
+A program is a sequence of facts, rules, constraints, queries and
+declarations, each ended by a `.` or, for a query, a `?`. Whitespace and line breaks between tokens do
 not matter; `%` starts a comment that runs to the end of the line.
 
 ```prolog
@@ -330,7 +330,8 @@ assigns.
 
 **Constraints** use the headless spelling of answer set programming (clingo,
 DLV): `:- body.` states that the body must have no match. It is not
-Prolog's `:- goal.`, a directive run at load time; awklog has no directives.
+Prolog's `:- goal.`, a directive run at load time; awklog's one directive is
+`#decl`, below, and it runs nothing.
 
 **Labels.** A constraint may be named by a label before its `:-`:
 `known_deps :: :- depends(_, Y), not status(Y, _).` The label is then part of
@@ -342,6 +343,76 @@ names it too. A label is a name that starts with a lowercase letter, like a
 predicate name, but has a namespace of its own, so it may equal one. No two
 constraints in a program may share a label. A label may stand only before
 `:-`: one on a fact, rule or query is a syntax error.
+
+**Declarations.** A declaration names a relation's columns and gives each one a type, in the
+`name: type` spelling of Soufflé's `.decl`:
+
+```prolog
+#decl status(task: symbol, state: symbol).
+#decl priority(task: symbol, level: 0..100).
+#decl title(task: symbol, text: string).
+#decl initialized().
+```
+
+A column's type is `integer` (any integer the language accepts), an
+interval `lo..hi` of integers, bounds included, `symbol` or `string`. A
+column name is any word, capitalized or not (`#decl edge(From: symbol, To:
+symbol).`). A declaration always has parentheses, even with no columns. It applies to the
+predicate of its name and arity, and only declared relations are checked:
+a relation without a declaration takes any value in any column, as before.
+`#` followed directly by a name is a directive, `#decl` is the only one
+(`unknown directive '#define'`), and `:` and `..` stand only in a
+declaration. The type words are words only there: `symbol` stays usable as
+a predicate or a symbol.
+
+Each declaration is checked as it is read: a relation is declared at most
+once, whatever the arity (`relation status is declared twice`); its column
+names are distinct (`column name repeats: task`); a type is one of the four
+(`unknown type int: a column holds integer, symbol, string or an interval
+lo..hi`); an interval is not empty (`empty interval 100..0`) and its bounds
+are within ±(2⁵³ − 1), so that comparing a value with them is exact
+(`interval bound outside the exact integer range`).
+Once the whole program is read, a declaration whose name the program uses
+only at another arity is an error, since it would check nothing (`priority
+is declared with 2 column(s), but the program uses priority/3`). A
+declaration whose name nothing uses is no error, and a declaration defines
+nothing: a declared relation that no fact or rule defines but a body reads
+still draws the undefined-predicate warning.
+
+**When a row is stored**, every value must have its column's type, and an
+integer in an interval column must lie within the interval. A fact that breaks this stops the run
+at that fact, before evaluation; a row a rule derives stops it at the rule,
+like a failed evaluation. This holds for any value a head stores: an
+arithmetic result is an integer, a text function's result is a string even
+when it spells a symbol or a number, and an aggregate's result is an integer
+from `count` and `sum`, a string from `join`, and the folded value from
+`min` and `max`. The message names the row and the column:
+
+```text
+tasks.dl:4:1: error: priority(parser, high): column level holds integers, not the symbol high
+tasks.dl:5:1: error: priority(parser, 110): 110 is outside 0..100 (column level)
+```
+
+**Before evaluation**, declared columns also refuse what could never match. A
+constant of another type in a declared column of any atom or head is an
+error (`the integer 3 can never match column state of status/2, which holds
+symbols`), and so is a constant compared by `=` with a variable that a
+declared column types. In a negated atom, or compared by `!=`, such a
+constant makes the literal always true rather than never: that is a
+warning (`the symbol old can never match column years of age/2, which holds
+integers, so the literal is always true`), and an error under `-W`. A
+variable that declared columns of positive atoms
+or of the head give two types is an error too (`variable 'S' can never match:
+column state of status/2 holds symbols, column level of priority/2 holds
+integers`). Only declared columns give a type: an expression, an assignment
+or an aggregate never does. Inside an aggregate's braces, a shared variable
+keeps the type the rest of the body gives it, but the group's own atom never
+types one, since an aggregate succeeds on an empty group too. An interval
+is not checked here: a constant outside it simply never matches.
+
+A declaration adds no rule and no fact, so deleting the declarations from a
+program that runs leaves its result unchanged. `-v` counts declarations and
+`-v -v` marks each declared predicate.
 
 ## Semantics
 
@@ -598,7 +669,8 @@ Warnings say `warning:` where errors say `error:`. They do not stop the run
 or change the exit status. The warnings are:
 
 - an undefined predicate ([Semantics](#semantics));
-- a derived predicate nothing reads ([Semantics](#semantics)).
+- a derived predicate nothing reads ([Semantics](#semantics));
+- a literal a declaration makes always true ([The language](#the-language)).
 
 **`-W`** treats warnings as errors. Each is reported with `error:` in place
 of `warning:` and the same text, and, like any error, the first one stops the
@@ -648,7 +720,7 @@ prices.dl:9:18: error: operand of '*' is the symbol foo
 | status | meaning |
 |---|---|
 | 0 | success, including a run that printed warnings without `-W` |
-| 1 | an error in the program or a query: syntax, safety or stratification; a violated constraint; a failed evaluation; a crossed [limit](#limits); with `-W`, also any warning |
+| 1 | an error in the program or a query: syntax, safety or stratification; a violated constraint; a failed evaluation or a row a declaration refuses; a crossed [limit](#limits); with `-W`, also any warning |
 | 2 | a usage error: an unknown option, format or mode, a limit that is not a number in its range, a locale that changes how awk counts, orders or prints, or maps case for a program that calls `upper` or `lower`, or an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
 
 ## Running awklog.awk directly
@@ -871,7 +943,8 @@ with the file and line number each came from. All the real work happens in
    integer id and lives in flat arrays (`rule_lit_pred[r, i]`,
    `term_val[r, i, k]`, …), since POSIX awk has no nested arrays. Each variable
    becomes a small numbered slot, so evaluation never looks up a name.
-2. **Load facts** into the tuple store (below).
+2. **Load facts** into the tuple store (below), once each declaration is
+   attached to the predicate of its name and arity.
 3. **Check safety.** For each rule, collect every variable that some positive
    literal binds. A comparison or negation over those alone that cannot fail
    is a filter the planner may place among the positive literals. Every
@@ -887,7 +960,8 @@ with the file and line number each came from. All the real work happens in
    bind everything its filters read. This ignores the
    order the body is written in, because evaluation reorders it anyway. The
    same stage warns about a predicate that is read but never defined, and
-   one that is derived but never read.
+   one that is derived but never read, and runs the static checks of
+   declared columns.
 4. **Stratify.** Build the predicate dependency graph (an edge from each rule
    head to each body predicate, marked positive or negative; every atom
    inside an aggregate's braces gives a negative edge) and take its
@@ -926,6 +1000,17 @@ lexer refuses, and a backslash or `SUBSEP` inside a string is escaped all the
 same, as defense in depth, so no string can forge another row's key. And
 numbers are written with `%d`, or with `%.17g` beyond 2⁵³, rather than
 leaving the spelling to the host awk.
+
+**Declarations steer nothing.** The one function that stores a tuple checks
+a new row of a declared relation against its column types first, and the
+static checks read declared columns; nothing that plans or evaluates reads
+a declaration, and `make lint` checks that only the store and functions
+named `decl_*` or `static_*` do, and that a `decl_*` function is called
+elsewhere only to parse a declaration, attach it and report `-v`
+statistics. Each of these can only refuse or report, so deleting a
+declaration can only remove an error or a warning. A row is checked once,
+when it is first stored, so the check costs the same under either evaluator
+and is not charged against `-L` or `-S` beyond the row itself.
 
 **Joins.** A rule body is evaluated by a recursive nested loop over one
 shared set of variable bindings. Each level scans the relation for its
@@ -1008,6 +1093,10 @@ loop.
   and keeping the engine batch-only means an error always ends the run.
 - Floating point.
 - JSON output.
+- Types for undeclared relations, or types that flow through expressions
+  and assignments. Inferring them needs a fixpoint over the rules whose
+  soundness is hard to get right; declaring a helper relation takes one
+  line.
 
 ## Development
 
@@ -1018,7 +1107,8 @@ make test     # every case under -D semi, -D naive and -D semi -I, under every
 make sweep    # the same, but fail unless BWK awk, mawk and gawk are all installed
 make fuzz     # 500 random programs, checked the same way (FUZZ="count seed")
 make lint     # sh -n, awk parse check, a grep for non-POSIX constructs, and
-              # checks that stderr and stdout each have one writer
+              # checks that stderr and stdout each have one writer and that
+              # only the store and the checks read declarations
 ```
 
 Each case in `tests/cases/` is a program with its expected output, which the

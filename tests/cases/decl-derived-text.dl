@@ -1,0 +1,7 @@
+% A text function's result is a string, so it cannot fill a symbol
+% column even when its text spells a symbol.
+#decl course(code: symbol).
+#decl short(code: symbol).
+course(cs101).
+short(C) :- course(X), C = substr(X, 1, 2).
+short(C)?

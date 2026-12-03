@@ -1,0 +1,4 @@
+% A declaration whose arity matches no use of its name would check
+% nothing, so it is an error.
+#decl edge(from: symbol).
+edge(a, b).

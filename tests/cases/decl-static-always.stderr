@@ -1,0 +1,2 @@
+decl-static-always.dl:8:24: warning: the symbol old can never match column years of age/2, which holds integers, so the literal is always true
+decl-static-always.dl:9:27: warning: the symbol young can never match column years of banned/1, which holds integers, so the literal is always true

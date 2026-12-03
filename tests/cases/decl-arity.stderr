@@ -1,0 +1,1 @@
+decl-arity.dl:3:1: error: edge is declared with 1 column(s), but the program uses edge/2

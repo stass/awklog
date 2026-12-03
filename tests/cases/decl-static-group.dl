@@ -1,0 +1,10 @@
+% Inside braces, the shared S keeps the type the main body gives it, which
+% agrees with the group's atom.  An expression gives no type, so T, made by
+% cat, may be compared with an integer.
+#decl takes(student: symbol, course: symbol).
+#decl load(student: symbol, n: integer).
+takes(ann, cs101).
+takes(bob, ma201).
+load(S, N) :- takes(S, _), N = count { takes(S, _) }.
+label(S, T) :- load(S, N), T = cat(S, N), T != 1.
+label(S, T)?

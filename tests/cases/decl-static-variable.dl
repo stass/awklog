@@ -1,0 +1,6 @@
+% A variable that two declared columns type two ways can never match.
+#decl person(name: symbol).
+#decl age(name: symbol, years: integer).
+person(ann).
+age(ann, 30).
+odd(N) :- age(_, N), person(N).

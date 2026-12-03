@@ -1,0 +1,6 @@
+% A fact whose value has the wrong type for an integer column stops the
+% run at that fact, before evaluation.
+#decl grade(student: symbol, score: integer).
+grade(ann, 90).
+grade(bob, ninety).
+grade(S, G)?

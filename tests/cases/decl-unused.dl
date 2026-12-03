@@ -1,0 +1,4 @@
+% A declared relation that no statement names is empty, and is no error.
+#decl edge(from: symbol, to: symbol).
+node(a).
+node(X)?

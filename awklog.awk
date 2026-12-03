@@ -32,6 +32,7 @@ END {
 	if (dying)
 		exit exit_code
 	parse_all()
+	decl_resolve()
 	load_facts()
 	check_program()
 	stratify()
@@ -456,11 +457,11 @@ function source_add_query(text,   parts, i, n, start) {
 # buffer gives every token a file:line:col for free; statements still span
 # lines because the scanner walks through line ends transparently.
 #
-# Token kinds are IDENT, VAR, ANON, INT, STR, not, EOF and the punctuation
-# spelled as itself ("(", ")", "{", "}", ",", ".", "?", ":-", "::", "=",
-# "!=", "<", "<=", ">", ">=", "+", "-", "*", "/"), so a diagnostic can name a
-# token without a translation table.  mod is an IDENT, an operator only where
-# the expression parser expects one.
+# Token kinds are IDENT, VAR, ANON, INT, STR, not, EOF, the directive #decl
+# and the punctuation spelled as itself ("(", ")", "{", "}", ",", ".", "?",
+# ":-", "::", ":", "..", "=", "!=", "<", "<=", ">", ">=", "+", "-", "*", "/"),
+# so a diagnostic can name a token without a translation table.  mod is an
+# IDENT, an operator only where the expression parser expects one.
 
 function lex_start(i) {
 	lex_i = i
@@ -662,6 +663,9 @@ function lex_scan(   line, c, span, two) {
 	if (c == "\"")
 		return lex_string(line)
 
+	if (c == "#")
+		return lex_directive(line)
+
 	if (index(WORDCH, c) > 0 && index(DIGITS, c) == 0) {
 		span = lex_span(line, lex_col, WORDCH)
 		# Names are written by hand, so one longer than any string a
@@ -685,22 +689,34 @@ function lex_scan(   line, c, span, two) {
 	}
 
 	# Two-byte tokens first, so that "<=" is not read as "<" then "=", nor
-	# ":-" as ":" then "-".
+	# ":-" as ":" then "-", nor ".." as two statement ends.
 	two = substr(line, lex_col, 2)
 	if (two == ":-" || two == "::" || two == "!=" || two == "<=" ||
-	    two == ">=") {
+	    two == ">=" || two == "..") {
 		lex_col += 2
 		return pk_kind = two
 	}
-	if (index("(){},.?=<>+-*/", c) > 0) {
+	if (index("(){},.?:=<>+-*/", c) > 0) {
 		lex_col++
 		return pk_kind = c
 	}
-	if (c == ":")
-		lex_error(lex_i, lex_col, "expected ':-' or '::'")
 	if (c == "!")
 		lex_error(lex_i, lex_col, "expected '!='")
 	lex_error(lex_i, lex_col, "unexpected character '" c "'")
+}
+
+# A directive is "#" directly followed by a name, scanned as one token so that
+# "#decl" cannot be taken for a predicate called decl.
+function lex_directive(line,   span, name) {
+	span = lex_span(line, lex_col + 1, WORDCH)
+	if (span == 0)
+		lex_error(lex_i, lex_col, "unexpected character '#'")
+	name = substr(line, lex_col, span + 1)
+	if (name != "#decl")
+		lex_error(lex_i, lex_col, "unknown directive '" name "'")
+	pk_text = name
+	lex_col += span + 1
+	return pk_kind = name
 }
 
 # Number of consecutive bytes of set starting at col.
@@ -914,12 +930,22 @@ function tuple_key(p, n, argv,   key, k) {
 # is also where a new row joins every index built on its relation.  A new row
 # is charged once, through grow() on its key, which spells every value it
 # holds; the other arrays hold the same row again under its id.
-function tuple_add(p, n, argv,   key, t, k, j) {
+#
+# A new row of a declared relation must conform to its declaration first;
+# r is the fact or rule that stated or derived it, where a refusal ends the
+# run.  Only a new row is checked, since a row already stored was checked
+# when it was stored.  So the check runs once per stored row, whichever
+# engine derives it and however often, and its work, one test per column,
+# is a fixed share of the row that grow() charges below; it is not charged
+# again.
+function tuple_add(p, n, argv, r,   key, t, k, j) {
 	key = tuple_key(p, n, argv)
 	if (key in tuple_exists) {
 		tuple_added = 0
 		return tuple_exists[key]
 	}
+	if (p in decl_of)
+		decl_conform(decl_of[p], n, argv, r)
 	tuple_n++
 	t = tuple_n
 	grow(tuple_exists, key, t)
@@ -1050,6 +1076,10 @@ function parse_program(query_only) {
 }
 
 function parse_statement(query_only,   r) {
+	if (lex_peek() == "#decl") {
+		decl_parse(query_only)
+		return
+	}
 	r = rule_new(pk_ln, pk_col)
 	parse_label(r)
 	if (lex_peek() == ":-")
@@ -1823,6 +1853,195 @@ function expect(kind, what) {
 			", found " token_desc(tok_kind, tok_text))
 }
 
+# ---------------------------------------------------------- declarations ---
+#
+# A declaration names a relation's columns and gives each a type.  It adds no
+# rule and no fact, and nothing that plans or evaluates reads it: the decl_*
+# arrays are read only by tuple_add() and the functions named decl_* and
+# static_* (make lint checks it), each of which can only refuse or report.
+# So deleting a declaration from a program that runs never changes its
+# result.
+#
+#	decl_name[d], decl_arity[d], decl_by_name[name]
+#	decl_where[d]		where its #decl is written
+#	decl_col_name[d, k]	column k's name
+#	decl_col_base[d, k]	"n", "s" or "q": the type tag its values carry
+#	decl_col_ranged[d, k]	set for an interval column, which has
+#	decl_col_lo[d, k], decl_col_hi[d, k]	its bounds; a plain integer
+#				column takes any integer
+#	decl_of[p]		the declaration of predicate p, if any
+
+# declaration := "#decl" name "(" [column ("," column)*] ")" "."
+function decl_parse(query_only,   d, seen) {
+	lex_next()
+	if (query_only)
+		die(source_where(tok_ln, tok_col),
+			"error: only queries may be given with -q")
+	decl_n++
+	d = decl_n
+	decl_where[d] = source_where(tok_ln, tok_col)
+	expect("IDENT", "a relation name")
+	if (tok_text in decl_by_name)
+		die(source_where(tok_ln, tok_col),
+			"error: relation " tok_text " is declared twice")
+	decl_by_name[tok_text] = d
+	decl_name[d] = tok_text
+	decl_arity[d] = 0
+	expect("(", "'('")
+	while (lex_peek() != ")") {
+		if (decl_arity[d] > 0)
+			expect(",", "',' or ')'")
+		decl_arity[d]++
+		decl_parse_column(d, decl_arity[d], seen)
+	}
+	lex_next()
+	expect(".", "'.'")
+}
+
+# column := name ":" type, as column k of declaration d; seen holds the
+# names of the columns before it.
+function decl_parse_column(d, k, seen) {
+	# A column name may be capitalized, as Souffle's often are; it is only
+	# a label, so a word that would lex as a variable serves as well.
+	lex_next()
+	if (tok_kind != "IDENT" && tok_kind != "VAR")
+		die(source_where(tok_ln, tok_col), "syntax error: expected " \
+			"a column name, found " token_desc(tok_kind, tok_text))
+	if (tok_text in seen)
+		die(source_where(tok_ln, tok_col),
+			"error: column name repeats: " tok_text)
+	seen[tok_text] = 1
+	decl_col_name[d, k] = tok_text
+	expect(":", "':'")
+	if (lex_peek() == "-" || pk_kind == "INT") {
+		decl_parse_interval(d, k)
+		return
+	}
+	expect("IDENT", "a type")
+	if (tok_text == "integer")
+		decl_col_base[d, k] = "n"
+	else if (tok_text == "symbol")
+		decl_col_base[d, k] = "s"
+	else if (tok_text == "string")
+		decl_col_base[d, k] = "q"
+	else
+		die(source_where(tok_ln, tok_col), "error: unknown type " \
+			tok_text ": a column holds integer, symbol, string or " \
+			"an interval lo..hi")
+}
+
+# type := integer ".." integer
+function decl_parse_interval(d, k,   where, lo, hi) {
+	where = source_where(pk_ln, pk_col)
+	lo = decl_parse_bound()
+	expect("..", "'..'")
+	hi = decl_parse_bound()
+	if (lo > hi)
+		die(where, "error: empty interval " number_text(lo) ".." \
+			number_text(hi))
+	decl_col_base[d, k] = "n"
+	decl_col_ranged[d, k] = 1
+	decl_col_lo[d, k] = lo
+	decl_col_hi[d, k] = hi
+}
+
+# An interval's bound: an integer term, within the exact range so that the
+# store's comparisons with it are exact.
+function decl_parse_bound(   v) {
+	if (lex_peek() != "-" && pk_kind != "INT")
+		die(source_where(pk_ln, pk_col), "syntax error: expected an " \
+			"integer, found " token_desc(pk_kind, pk_text))
+	parse_term(0)
+	v = substr(pt_val, 3) + 0
+	if (!int_exact(v))
+		die(source_where(pt_ln, pt_col),
+			"error: interval bound outside the exact integer range")
+	return v
+}
+
+# Once every statement is parsed, attaches each declaration to the
+# predicate of its name and arity.  A declaration whose name the program
+# uses only at other arities would check nothing, which is a mistake in
+# the one or the other; one whose name nothing uses describes a relation
+# that is simply empty.
+function decl_resolve(   d, key, p) {
+	for (d = 1; d <= decl_n; d++) {
+		key = decl_name[d] SUBSEP decl_arity[d]
+		if (key in pred_id) {
+			decl_of[pred_id[key]] = d
+			continue
+		}
+		for (p = 1; p <= pred_n; p++)
+			if (pred_name[p] == decl_name[d])
+				die(decl_where[d], "error: " decl_name[d] \
+					" is declared with " decl_arity[d] \
+					" column(s), but the program uses " \
+					predicate_label(p))
+	}
+}
+
+# Refuses a row of declaration d with a value outside its column's base type
+# or interval.  r is the fact or rule that stated or derived the row, and
+# the run ends there.
+function decl_conform(d, n, argv, r,   k, v, base, x, why) {
+	for (k = 1; k <= n; k++) {
+		v = argv[k]
+		base = decl_col_base[d, k]
+		why = ""
+		if (substr(v, 1, 1) != base)
+			why = "column " decl_col_name[d, k] " holds " \
+				decl_base_noun(base) ", not the " value_noun(v)
+		else if (((d, k) in decl_col_ranged)) {
+			x = substr(v, 3) + 0
+			if (x < decl_col_lo[d, k] || x > decl_col_hi[d, k])
+				why = substr(v, 3) " is outside " \
+					number_text(decl_col_lo[d, k]) ".." \
+					number_text(decl_col_hi[d, k]) \
+					" (column " decl_col_name[d, k] ")"
+		}
+		if (why != "")
+			die(source_where(rule_line[r], rule_col[r]), "error: " \
+				decl_row_text(d, n, argv) ": " why)
+	}
+}
+
+function decl_row_text(d, n, argv,   text, k) {
+	text = decl_name[d] "("
+	for (k = 1; k <= n; k++)
+		text = text (k > 1 ? ", " : "") decl_value_text(argv[k])
+	return text ")"
+}
+
+# A row's value as a diagnostic quotes it: a string always in quotes, so
+# that it reads apart from a symbol.
+function decl_value_text(v) {
+	if (substr(v, 1, 1) == "q")
+		return text_quote(value_decode(substr(v, 3)))
+	return format_value(v)
+}
+
+function decl_base_noun(base) {
+	if (base == "n")
+		return "integers"
+	if (base == "s")
+		return "symbols"
+	return "strings"
+}
+
+# "column name of p/n", as the static checks name a declared column.
+function decl_column_noun(p, k) {
+	return "column " decl_col_name[decl_of[p], k] " of " predicate_label(p)
+}
+
+function decl_stats() {
+	if (decl_n > 0)
+		note(decl_n " declaration(s)")
+}
+
+function decl_mark(p) {
+	return (p in decl_of) ? ", declared" : ""
+}
+
 # ---------------------------------------------------------- fact loading ---
 
 # A fact is a rule with an empty body and must be ground, so it is
@@ -1849,7 +2068,7 @@ function load_facts(   r, p, n, k, name, argv) {
 		}
 		# Stale argv entries past n are never read: the key stops at n.
 		charge_at(r, -1)
-		tuple_add(p, n, argv)
+		tuple_add(p, n, argv, r)
 		if (tuple_added)
 			stat_input_facts++
 		else
@@ -1869,8 +2088,10 @@ function load_facts(   r, p, n, k, name, argv) {
 
 function check_program(   r) {
 	for (r = 1; r <= rule_n; r++)
-		if (!rule_is_fact[r])
+		if (!rule_is_fact[r]) {
 			check_rule_safety(r)
+			static_check(r)
+		}
 	check_undefined()
 	check_unused()
 }
@@ -2208,6 +2429,141 @@ function rule_noun(r) {
 
 function var_display(r, s) {
 	return rule_var_name[r, s] == "" ? "_" : rule_var_name[r, s]
+}
+
+# --------------------------------------------------------- static checks ---
+#
+# A declared column holds only values of its base type (tuple_add() sees to
+# it), so a constant of another type written there, or a variable that two
+# declared columns of different base types must both hold, can never match.
+# Under not or != such a constant makes the literal always true instead,
+# which is only a warning.  Only declared columns give a type: no
+# expression, assignment or aggregate result does, and an undeclared column
+# contributes nothing, so a program without declarations meets none of
+# these diagnostics.
+#
+# A scope is the main body, with the head, or one group.  A group sees the
+# main body's type of a variable it shares, but its atom never types one:
+# the aggregate succeeds on an empty group too, so the atom says nothing
+# about the shared variable's values.  Types live in arrays local to the
+# statement's check, slot -> base type and slot -> the column that gave it.
+
+function static_check(r,   types, srcs, i, k, p) {
+	static_atoms(r, 0, types, srcs)
+	# A query or a constraint has head predicate 0, never declared.
+	p = rule_head_pred[r]
+	if (p in decl_of)
+		for (k = 1; k <= rule_head_arity[r]; k++)
+			static_term(r, 0, source_where(rule_line[r], rule_col[r]),
+				p, k, rule_head_kind[r, k], rule_head_val[r, k], 1,
+				types, srcs)
+	static_compares(r, 0, types, srcs)
+	for (i = 1; i <= rule_body_n[r]; i++)
+		if (rule_lit_kind[r, i] == 4)
+			static_group(r, lit_agg[r, i], types, srcs)
+}
+
+function static_group(r, a, outer, outer_srcs,   types, srcs, s) {
+	for (s in outer) {
+		types[s] = outer[s]
+		srcs[s] = outer_srcs[s]
+	}
+	static_atoms(r, a, types, srcs)
+	static_compares(r, a, types, srcs)
+}
+
+# Every atom of the scope over a declared relation, in source order.
+function static_atoms(r, scope, types, srcs,   i, k, p, kind) {
+	for (i = 1; i <= rule_body_n[r]; i++) {
+		kind = rule_lit_kind[r, i]
+		if (lit_scope[r, i] != scope || (kind != 1 && kind != 2))
+			continue
+		p = rule_lit_pred[r, i]
+		if (!(p in decl_of))
+			continue
+		for (k = 1; k <= rule_lit_arity[r, i]; k++)
+			static_term(r, scope,
+				source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
+				p, k, term_kind[r, i, k], term_val[r, i, k], kind == 1,
+				types, srcs)
+	}
+}
+
+# Term k of an atom or head of declared predicate p, written at where: a
+# constant must have the column's base type.  In a negated atom a constant
+# of another type only makes the negation always true, which is likely a
+# mistake but not a contradiction, so it is a warning.  A named variable of
+# a positive atom or of the head takes the column's type, which must agree
+# with any type the scope already gave it.
+function static_term(r, scope, where, p, k, kind, val, positive, types,
+    srcs,   base) {
+	base = decl_col_base[decl_of[p], k]
+	if (kind != 1) {
+		if (substr(val, 1, 1) == base)
+			return
+		if (positive)
+			static_never(where, val, decl_column_noun(p, k), base)
+		else
+			static_always(where, val, decl_column_noun(p, k), base)
+		return
+	}
+	if (!positive || rule_var_name[r, val] == "")
+		return
+	if (val in types) {
+		if (types[val] != base)
+			die(where, "error: variable '" rule_var_name[r, val] \
+				"' can never match: " srcs[val] " holds " \
+				decl_base_noun(types[val]) ", " \
+				decl_column_noun(p, k) " holds " decl_base_noun(base))
+		return
+	}
+	if (scope != 0 && ((r, val) in slot_outer))
+		return
+	types[val] = base
+	srcs[val] = decl_column_noun(p, k)
+}
+
+# A constant compared by = or != with a typed variable counts as written in
+# the variable's column: = can never hold, and != always holds.
+function static_compares(r, scope, types, srcs,   i, s, c, where) {
+	for (i = 1; i <= rule_body_n[r]; i++) {
+		if (lit_scope[r, i] != scope || rule_lit_kind[r, i] != 3)
+			continue
+		if (rule_lit_op[r, i] != "=" && rule_lit_op[r, i] != "!=")
+			continue
+		if (static_var_constant(r, i, 1, 2)) {
+			s = term_val[r, i, 1]
+			c = term_val[r, i, 2]
+		} else if (static_var_constant(r, i, 2, 1)) {
+			s = term_val[r, i, 2]
+			c = term_val[r, i, 1]
+		} else
+			continue
+		if (!(s in types) || substr(c, 1, 1) == types[s])
+			continue
+		where = source_where(rule_lit_line[r, i], rule_lit_col[r, i])
+		if (rule_lit_op[r, i] == "=")
+			static_never(where, c, srcs[s], types[s])
+		else
+			static_always(where, c, srcs[s], types[s])
+	}
+}
+
+# Whether operand j of comparison i is a variable and operand k a constant.
+function static_var_constant(r, i, j, k) {
+	return term_kind[r, i, j] == 1 &&
+		term_kind[r, i, k] >= 2 && term_kind[r, i, k] <= 4
+}
+
+function static_never(where, v, column, base) {
+	die(where, "error: the " value_noun(v) " can never match " column \
+		", which holds " decl_base_noun(base))
+}
+
+function static_always(where, v, column, base) {
+	warn(where, "the " value_noun(v) " can never match " column \
+		", which holds " decl_base_noun(base) \
+		", so the literal is always true")
 }
 
 # ------------------------------------------------- dependencies and strata ---
@@ -3010,7 +3366,7 @@ function emit_head(r,   p, n, k, t, argv) {
 	n = rule_head_arity[r]
 	for (k = 1; k <= n; k++)
 		argv[k] = head_value(r, k)
-	t = tuple_add(p, n, argv)
+	t = tuple_add(p, n, argv, r)
 	if (!tuple_added)
 		return
 	eval_added++
@@ -3992,6 +4348,7 @@ function print_stats(   p) {
 		(max_stratum + 1) " stratum(s)")
 	if (constraint_n > 0)
 		note(constraint_n " constraint(s)")
+	decl_stats()
 	if (stat_dup_facts > 0)
 		note(stat_dup_facts " duplicate fact(s) collapsed")
 	if (stat_undefined > 0)
@@ -4022,12 +4379,13 @@ function print_stats(   p) {
 	# so they are held back until -v -v.  Predicates come out in order of
 	# first appearance, which is stable for a given source.  The tuple count
 	# comes first because a relation's size is what a -v -v reader is
-	# usually after; recursive is printed only when it holds.
+	# usually after; recursive and declared are printed only when they hold.
 	if (opt_verbose >= 2)
 		for (p = 1; p <= pred_n; p++)
 			note(predicate_label(p) ": " pred_tuple_count[p] \
 				" tuple(s), stratum " stratum[p] \
-				((p in pred_recursive) ? ", recursive" : ""))
+				((p in pred_recursive) ? ", recursive" : "") \
+				decl_mark(p))
 }
 
 # "5 of 100 cell(s)", or "5 cell(s) (no limit)" for a limit of 0.

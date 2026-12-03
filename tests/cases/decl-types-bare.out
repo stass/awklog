@@ -1,0 +1,10 @@
+ann cs101 100 Programs
+bob cs101 0 Programs
+
+ann 2
+bob 1
+
+cs101 -5
+ma201 5
+
+true

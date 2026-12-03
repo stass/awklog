@@ -1,0 +1,7 @@
+% -v counts declarations and -v -v marks each declared predicate.
+#decl edge(from: symbol, to: symbol).
+#decl path(from: symbol, to: symbol).
+edge(a, b).
+path(X, Y) :- edge(X, Y).
+path(X, Z) :- path(X, Y), edge(Y, Z).
+path(X, Y)?

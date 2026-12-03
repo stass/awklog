@@ -1,0 +1,1 @@
+#decl age(person: symbol, years: int).

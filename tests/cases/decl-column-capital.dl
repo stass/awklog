@@ -1,0 +1,7 @@
+% A column name may be capitalized, as in Souffle.
+#decl edge(From: symbol, To: symbol).
+edge(a, b).
+edge(b, c).
+reach(X, Y) :- edge(X, Y).
+reach(X, Z) :- reach(X, Y), edge(Y, Z).
+reach(a, Z)?

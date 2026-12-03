@@ -1,0 +1,4 @@
+% A relation is declared at most once, whatever the arity.
+#decl edge(from: symbol, to: symbol).
+#decl edge(from: symbol).
+edge(a, b).

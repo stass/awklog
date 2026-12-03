@@ -1,0 +1,5 @@
+% The type words mean a type only inside a declaration.
+#decl symbol(string: symbol).
+symbol(integer).
+string(X) :- symbol(X).
+string(X)?

@@ -1,0 +1,10 @@
+% Under -W the warning that a literal is always true is an error.
+#decl age(name: symbol, years: integer).
+#decl banned(years: integer).
+age(ann, 30).
+age(bob, 12).
+banned(12).
+named(P) :- age(P, Y), Y != old.
+open(P) :- age(P, _), not banned(young).
+named(P)?
+open(P)?

@@ -1,0 +1,1 @@
+decl-fact-string.dl:4:1: error: title(ma201, calculus): column name holds strings, not the symbol calculus

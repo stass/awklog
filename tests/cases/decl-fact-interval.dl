@@ -1,0 +1,4 @@
+% An integer outside its column's interval is refused like a wrong type.
+#decl grade(student: symbol, score: 0..100).
+grade(ann, 100).
+grade(bob, 101).

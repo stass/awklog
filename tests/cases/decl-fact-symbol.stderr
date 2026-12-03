@@ -1,0 +1,1 @@
+decl-fact-symbol.dl:4:1: error: takes(bob, "cs101"): column course holds symbols, not the string "cs101"

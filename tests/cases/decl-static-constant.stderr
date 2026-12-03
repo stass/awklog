@@ -1,0 +1,1 @@
+decl-static-constant.dl:6:11: error: the integer 1 can never match column to of edge/2, which holds symbols

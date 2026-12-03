@@ -51,8 +51,10 @@ uninstall:
 # POSIX awk (comment lines are blanked first).  awklog.awk refuses to start
 # where awk does not compare bytewise, so its parse check runs under LC_ALL=C.
 # Last, tests/lint-stderr.awk checks that each runtime file writes standard
-# error through its one sink, and tests/lint-stdout.awk that awklog.awk
-# writes standard output in one place.
+# error through its one sink, tests/lint-stdout.awk that awklog.awk
+# writes standard output in one place, and tests/lint-decl.awk that only the
+# store and the checks read declarations, and decl_* functions are called
+# only where it allows.
 lint:
 	@sh -n awklog && echo "awklog: sh syntax ok"
 	@for f in tests/run.sh tests/fuzz.sh tests/awks.sh; do \
@@ -68,6 +70,8 @@ lint:
 		echo "awklog.awk, awklog: standard error has one writer each"
 	@awk -f tests/lint-stdout.awk awklog.awk && \
 		echo "awklog.awk: standard output has one writer"
+	@awk -f tests/lint-decl.awk awklog.awk && \
+		echo "awklog.awk: only the store and the checks read declarations"
 
 count:
 	@awk 'END { print NR " lines in awklog.awk" }' awklog.awk

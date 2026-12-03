@@ -1,0 +1,5 @@
+% A constant compared by = with a variable a declared column types counts
+% as written in that column, and can never match.
+#decl age(name: symbol, years: integer).
+age(ann, 30).
+adult(P) :- age(P, Y), Y = old.

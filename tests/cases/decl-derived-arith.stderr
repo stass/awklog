@@ -1,0 +1,1 @@
+decl-derived-arith.dl:7:1: error: curved(bob, 101): 101 is outside 0..100 (column score)

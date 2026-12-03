@@ -1,0 +1,1 @@
+decl-static-compare.dl:5:24: error: the symbol old can never match column years of age/2, which holds integers

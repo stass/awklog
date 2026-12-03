@@ -1,0 +1,11 @@
+% An aggregate's result is checked like any other derived value: count
+% fills an integer column, join gives a string, not an integer.
+#decl takes(student: symbol, course: symbol).
+#decl load(student: symbol, courses: integer).
+#decl roster(course: symbol, names: integer).
+takes(ann, cs101).
+takes(bob, cs101).
+load(S, N) :- takes(S, _), N = count { takes(S, _) }.
+roster(C, L) :- takes(_, C), L = join(S, ",") { takes(S, C) }.
+load(S, N)?
+roster(C, L)?

@@ -1,0 +1,15 @@
+% decl-types without its declarations: the same result.
+takes(ann, cs101).
+takes(bob, cs101).
+takes(ann, ma201).
+grade(ann, 100).
+grade(bob, 0).
+title(cs101, "Programs").
+offset(cs101, -5).
+offset(ma201, 5).
+load(S, N) :- takes(S, _), N = count { takes(S, _) }.
+open() :- takes(_, _).
+takes(S, C), grade(S, G), title(C, T)?
+load(S, N)?
+offset(C, D)?
+open()?

@@ -1,0 +1,7 @@
+% A constant of the wrong type in a declared column can never match, and
+% is an error before anything runs, in a rule body as in a query.
+#decl edge(from: symbol, to: symbol).
+edge(a, b).
+reach(X) :- edge(a, X).
+bad(X) :- edge(X, 1).
+reach(X)?

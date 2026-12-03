@@ -1,0 +1,1 @@
+decl-static-group-type.dl:6:37: error: variable 'C' can never match: column course of takes/2 holds symbols, column score of grade/2 holds integers

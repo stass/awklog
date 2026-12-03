@@ -1,0 +1,23 @@
+% Each type a column may have, with rows that conform to them.  A
+% declaration adds no rows and changes no result: without the #decl lines
+% the program prints the same, as decl-types-bare shows.
+#decl takes(student: symbol, course: symbol).
+#decl grade(student: symbol, score: 0..100).
+#decl title(course: symbol, name: string).
+#decl load(student: symbol, courses: integer).
+#decl offset(course: symbol, delta: -5..5).
+#decl open().
+takes(ann, cs101).
+takes(bob, cs101).
+takes(ann, ma201).
+grade(ann, 100).
+grade(bob, 0).
+title(cs101, "Programs").
+offset(cs101, -5).
+offset(ma201, 5).
+load(S, N) :- takes(S, _), N = count { takes(S, _) }.
+open() :- takes(_, _).
+takes(S, C), grade(S, G), title(C, T)?
+load(S, N)?
+offset(C, D)?
+open()?

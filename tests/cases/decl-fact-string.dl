@@ -1,0 +1,4 @@
+% A symbol is not a string.
+#decl title(course: symbol, name: string).
+title(cs101, "Programs").
+title(ma201, calculus).
