@@ -3678,7 +3678,7 @@ function eval_naive(s,   j) {
 #
 # stat_iterations counts passes over the stratum's rules, seed pass included,
 # so that the two engines' counts mean the same thing when -v compares them.
-function eval_semi(s,   r, i, j) {
+function eval_semi(s,   j) {
 	delta_active = 0
 	stat_iterations++
 	for (j = 1; j <= stratum_rule_count[s]; j++)
@@ -3691,37 +3691,45 @@ function eval_semi(s,   r, i, j) {
 	delta_active = 1
 	while (delta_pending > 0) {
 		stat_iterations++
-		for (j = 1; j <= stratum_rule_count[s]; j++) {
-			r = stratum_rule[s, j]
-			i = 0
-			while ((i = delta_next_pos(r, s, i)) > 0)
-				eval_rule(r, i)
-		}
+		for (j = 1; j <= delta_run_n; j++)
+			eval_rule(delta_run_rule[j], delta_run_lit[j])
 		delta_rotate()
 	}
 	delta_active = 0
 }
 
-# The predicates a delta is kept for in this stratum: exactly those read at
-# some position the fixpoint will designate.  Anything else -- a relation
-# from a lower stratum, or a fact-only predicate that happens to sit in this
-# one -- cannot change while the stratum runs, so its delta would be scanned
-# by nobody and would only buy an empty extra round.
-function delta_scanned(s,   r, i, p, n, j) {
+# What the delta loop of stratum s walks, worked out once before it starts,
+# so that a round spends nothing on the rules, body positions and predicates
+# the loop never touches:
+#	delta_run_rule[j], delta_run_lit[j] (j up to delta_run_n): each rule
+#	  run of a round, as the rule and its designated body position, in
+#	  program order and then body order;
+#	delta_pred[q] (q up to delta_pred_n), and delta_scan[p] for membership:
+#	  the predicates a delta is kept for, exactly those read at some
+#	  designated position.
+# Anything else -- a relation from a lower stratum, or a fact-only predicate
+# that happens to sit in this one -- cannot change while the stratum runs, so
+# its delta would be scanned by nobody and would only buy an empty extra
+# round.  Returns delta_pred_n.
+function delta_scanned(s,   r, i, p, j) {
 	array_clear(delta_scan)
-	n = 0
+	delta_run_n = 0
+	delta_pred_n = 0
 	for (j = 1; j <= stratum_rule_count[s]; j++) {
 		r = stratum_rule[s, j]
 		i = 0
 		while ((i = delta_next_pos(r, s, i)) > 0) {
+			delta_run_n++
+			delta_run_rule[delta_run_n] = r
+			delta_run_lit[delta_run_n] = i
 			p = rule_lit_pred[r, i]
 			if (p in delta_scan)
 				continue
 			delta_scan[p] = 1
-			n++
+			delta_pred[++delta_pred_n] = p
 		}
 	}
-	return n
+	return delta_pred_n
 }
 
 # The next positive body position after "from" whose predicate this stratum
@@ -3745,13 +3753,9 @@ function delta_next_pos(r, s, from,   i, p) {
 # out, not just what the seed pass added -- so those relations are staged as
 # if a round had just derived them, and rotated in.  A delta holds tuple ids
 # only; the rows themselves stay in the one tuple table.
-function delta_seed(   p, k) {
-	# next_t is already empty: delta_rotate() leaves it so, and nothing
-	# writes it outside a delta loop.
-	for (p = 1; p <= pred_n; p++) {
-		next_n[p] = 0
-		if (!(p in delta_scan))
-			continue
+function delta_seed(   p, k, q) {
+	for (q = 1; q <= delta_pred_n; q++) {
+		p = delta_pred[q]
 		for (k = 1; k <= pred_tuple_count[p]; k++)
 			next_t[p, k] = pred_tuple[p, k]
 		next_n[p] = pred_tuple_count[p]
@@ -3763,17 +3767,19 @@ function delta_seed(   p, k) {
 # copied rather than the two arrays swapped: a swap wants a three-subscript
 # delta_t[phase, p, k], which every read of a delta would then have to spell
 # out, and what is copied is only the ids of what the round just derived.
-function delta_rotate(   p, k) {
-	array_clear(delta_t)
+# Neither array is emptied: every read of either goes through its count
+# (delta_n, next_n), so entries past the count are dead, and emptying them
+# would add a walk over both arrays to every round, however small its delta.
+function delta_rotate(   p, k, q) {
 	delta_pending = 0
-	for (p = 1; p <= pred_n; p++) {
-		delta_n[p] = next_n[p]
+	for (q = 1; q <= delta_pred_n; q++) {
+		p = delta_pred[q]
 		for (k = 1; k <= next_n[p]; k++)
 			delta_t[p, k] = next_t[p, k]
+		delta_n[p] = next_n[p]
 		delta_pending += next_n[p]
 		next_n[p] = 0
 	}
-	array_clear(next_t)
 }
 
 # One run of one rule.  d is the body position designated to scan the delta,

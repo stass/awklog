@@ -1417,11 +1417,13 @@ the full relations. After that, any missing derivation must use a row that
 is new since then. So the loop keeps a *delta* (the rows the last round
 added) and re-runs only the rules that read a predicate this stratum
 derives. Each such rule runs once per such body position, with that position
-reading the delta and the rest reading full relations. The first delta is
-the whole relation rather than just the new rows. That costs a little
-repeated work, but it can't miss derivations from a predicate that has both
-facts and rules. A stratum that reads nothing it derives never enters the
-loop.
+reading the delta and the rest reading full relations. Those rule runs, and
+the predicates that keep a delta, are listed once per stratum, so the
+bookkeeping of a round grows with its delta, not with the number of rules
+and predicates in the program. The first delta is the whole relation rather
+than just the new rows. That costs a little repeated work, but it can't miss
+derivations from a predicate that has both facts and rules. A stratum that
+reads nothing it derives never enters the loop.
 
 ## Deliberately absent
 
