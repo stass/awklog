@@ -2516,10 +2516,10 @@ function decl_row(p, i, sorted) {
 # -E: each declared relation in source order, as a block in the output
 # format.  The first line is a two-column row, the name and arity and then
 # the number of rows; then the column names, as a header a csv or tsv reader
-# takes for one; then exactly that many rows, in the -s order.  The count,
-# not the blank line between blocks, ends a block, since a row can itself
-# print as an empty line (a lone empty string under csv or tsv).  A relation
-# without columns has no header, as an empty one would be such a line; its
+# takes for one; then exactly that many rows, in the -s order.  The count
+# ends a block, so a reader need not scan for the blank line between
+# blocks, though no row prints as one (see row_line()).  A relation
+# without columns has no header, as an empty one would be a blank line; its
 # count is 1 or 0 and the one line after is true or false, as a query
 # without named variables prints.  A declared relation no statement names
 # is empty.  The lines go through output_add(), so they count towards -L,
@@ -2550,7 +2550,7 @@ function decl_export(   d, p, n, i, t, k, row) {
 			row = format_field(tuple_arg[t, 1])
 			for (k = 2; k <= decl_arity[d]; k++)
 				row = row FIELDSEP format_field(tuple_arg[t, k])
-			output_add(row)
+			output_add(row_line(row))
 		}
 		sort_clear()
 	}
@@ -4942,7 +4942,7 @@ function query_emit(r,   k, n, key, row) {
 	row = format_field(bind_val[rule_head_val[r, 1]])
 	for (k = 2; k <= n; k++)
 		row = row FIELDSEP format_field(bind_val[rule_head_val[r, k]])
-	row_print(row)
+	row_print(row_line(row))
 }
 
 # Found row i, n columns wide, in the output format.
@@ -4950,7 +4950,7 @@ function found_format(i, n,   k, row) {
 	row = format_field(found_val[i, 1])
 	for (k = 2; k <= n; k++)
 		row = row FIELDSEP format_field(found_val[i, k])
-	return row
+	return row_line(row)
 }
 
 # A sorted query's rows are dropped once printed rather than held until
@@ -5115,6 +5115,9 @@ function key_cmp(rank_a, x, rank_b, y) {
 #		\\, \t, \n and \r, so every row is one line and every column
 #		one field.
 #
+# In csv and tsv a one-column row holding the empty string is written as ""
+# and \e, never as an empty line; see row_line().
+#
 # csv and tsv drop the type: neither spells the symbol foo apart from the
 # string "foo", nor 42 apart from "42".  text keeps it, as source does.
 
@@ -5124,6 +5127,24 @@ function format_field(v) {
 	if (opt_format == "tsv")
 		return tsv_escape(value_decode(substr(v, 3)))
 	return format_value(v)
+}
+
+# A formatted row, made safe to print: a blank line only ever separates
+# blocks, so no row may print as one.  The only row that would is a single
+# column holding the empty string under csv or tsv (text quotes it, and a
+# second column brings a separator).  csv quotes that field, which RFC 4180
+# allows for any field.  tsv has no quoting, so it writes \e, an escape that
+# stands for the empty string; a value that really holds a backslash and an
+# e is written \\e, as every backslash is doubled.  \e is written only
+# here, where it is needed: an empty field beside others stays empty, so
+# most output is unchanged, and a reader that maps \e to nothing along with
+# the other escapes reads every row right.
+function row_line(row) {
+	if (row != "")
+		return row
+	if (opt_format == "csv")
+		return "\"\""
+	return "\\e"
 }
 
 # The text spelling of an encoded value, also what a diagnostic quotes back:

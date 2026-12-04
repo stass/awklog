@@ -788,11 +788,19 @@ These formats are stable, and the rules below are their specification:
   `42` and the string `"42"` as `"42"`.
 - **csv** (RFC 4180). Columns are separated by commas. A field is quoted when
   it contains a comma, double quote, CR or LF, or begins or ends with a space.
-  Inside quotes, a double quote is doubled. Nothing else is escaped.
+  Inside quotes, a double quote is doubled. Nothing else is escaped. A row
+  whose only field is the empty string is written as `""`.
 - **tsv**. Columns are separated by one tab. Fields are never quoted. A
   backslash, tab, newline and carriage return are written as `\\`, `\t`, `\n`
   and `\r`, so every row is exactly one line and every column exactly one
-  field.
+  field. A row whose only field is the empty string is written as `\e`; an
+  empty field in a row of two or more columns is left empty, as the tabs
+  around it already show it. A value holding a backslash and an `e` is
+  written `\\e`, so the two never meet, and a reader may treat `\e` as one
+  more escape, standing for nothing.
+
+No row in any format prints as an empty line, because a blank line only
+ever separates the blocks of two queries (or of two relations under `-E`).
 
 csv and tsv print a value without its type, so the symbol `foo` and the
 string `"foo"` look alike there, as do the integer `42` and the string
@@ -829,11 +837,10 @@ order of the declarations, is one block. A block is:
    and sorted as `-s` sorts them (in csv a row is one record, which may
    span lines).
 
-The count, not the blank line between blocks, is what ends a block: a row
-can itself print as an empty line, such as a lone empty string in csv or
-tsv. One blank line still separates blocks, for a reader's eye. A relation
-without columns has no header line, since an empty one would also print as
-an empty line; its count is 1 or 0, and the one line after the name line
+The count is what ends a block, so a reader need not look for the blank
+line that separates blocks, though no row prints as one. A relation
+without columns has no header line, since an empty one would print as an
+empty line; its count is 1 or 0, and the one line after the name line
 is `true` or `false`, as a query with no named variables prints. A
 relation with columns but no rows has the name line, with count 0, and the
 header line only. Nothing else reaches standard output: the queries in the

@@ -1,0 +1,10 @@
+% A tsv row whose only field is the empty string is written as \e, never as
+% an empty line, which only ever separates the blocks of two queries.  An
+% empty field beside another stays empty.  A value of a backslash and an e
+% is written \\e, so it stays apart from the empty string.
+note("").
+note("b").
+note("\\e").
+pair("", "x").
+note(X)?
+pair(X, Y)?

@@ -1,0 +1,8 @@
+% A row whose only field is the empty string is written as "", never as an
+% empty line, which only ever separates the blocks of two queries.  An empty
+% field beside another stays empty.
+note("").
+note("b").
+pair("", "x").
+note(X)?
+pair(X, Y)?
