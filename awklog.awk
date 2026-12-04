@@ -2623,10 +2623,7 @@ function decl_members(d, report,   p, n, i, t, k, bad) {
 		if (!report)
 			continue
 		bad[n] = t
-		for (k = 1; k <= decl_arity[d]; k++) {
-			sort_rank[n, k] = value_rank(tuple_arg[t, k])
-			sort_key[n, k] = value_key(tuple_arg[t, k])
-		}
+		sort_row(n, tuple_arg, t, decl_arity[d])
 	}
 	if (!report || n == 0)
 		return n
@@ -2646,19 +2643,14 @@ function decl_members(d, report,   p, n, i, t, k, bad) {
 
 # The number of rows of relation p (0 for none), sorted into the -s order
 # first when sorted is set, for decl_row().
-function decl_rows(p, sorted,   n, i, t, k) {
+function decl_rows(p, sorted,   n, i) {
 	if (p == 0)
 		return 0
 	n = pred_tuple_count[p]
 	if (!sorted)
 		return n
-	for (i = 1; i <= n; i++) {
-		t = pred_tuple[p, i]
-		for (k = 1; k <= pred_arity[p]; k++) {
-			sort_rank[i, k] = value_rank(tuple_arg[t, k])
-			sort_key[i, k] = value_key(tuple_arg[t, k])
-		}
-	}
+	for (i = 1; i <= n; i++)
+		sort_row(i, tuple_arg, pred_tuple[p, i], pred_arity[p])
 	rows_sort(sort_order, sort_rank, sort_key, n, pred_arity[p])
 	return n
 }
@@ -2674,13 +2666,13 @@ function decl_row(p, i, sorted) {
 # the number of rows; then the column names, as a header a csv or tsv reader
 # takes for one; then exactly that many rows, in the -s order.  The count
 # ends a block, so a reader need not scan for the blank line between
-# blocks, though no row prints as one (see row_line()).  A relation
+# blocks, though no row prints as one (see row_format()).  A relation
 # without columns has no header, as an empty one would be a blank line; its
 # count is 1 or 0 and the one line after is true or false, as a query
 # without named variables prints.  A declared relation no statement names
 # is empty.  The lines go through output_add(), so they count towards -L,
 # and a run that stops writes none of them.
-function decl_export(   d, p, n, i, t, k, row) {
+function decl_export(   d, p, n, i, k, names) {
 	for (d = 1; d <= decl_n; d++) {
 		limit_at(decl_where[d], " while writing the export; the " \
 		    "export needs a larger ")
@@ -2695,18 +2687,12 @@ function decl_export(   d, p, n, i, t, k, row) {
 		}
 		n = decl_rows(p, 1)
 		decl_export_name(d, n)
-		row = format_field(value_encode("s", decl_col_name[d, 1]))
-		for (k = 2; k <= decl_arity[d]; k++)
-			row = row FIELDSEP \
-			    format_field(value_encode("s", decl_col_name[d, k]))
-		output_add(row)
-		for (i = 1; i <= n; i++) {
-			t = decl_row(p, i, 1)
-			row = format_field(tuple_arg[t, 1])
-			for (k = 2; k <= decl_arity[d]; k++)
-				row = row FIELDSEP format_field(tuple_arg[t, k])
-			output_add(row_line(row))
-		}
+		for (k = 1; k <= decl_arity[d]; k++)
+			names[1, k] = value_encode("s", decl_col_name[d, k])
+		output_add(row_format(names, 1, decl_arity[d]))
+		for (i = 1; i <= n; i++)
+			output_add(row_format(tuple_arg, decl_row(p, i, 1),
+			    decl_arity[d]))
 		sort_clear()
 	}
 }
@@ -5116,7 +5102,8 @@ function query_run(r,   i) {
 		rows_sort(sort_order, sort_rank, sort_key, found_n,
 			rule_head_arity[r])
 		for (i = 1; i <= found_n; i++)
-			row_print(found_format(sort_order[i], rule_head_arity[r]))
+			row_print(row_format(found_val, sort_order[i],
+			    rule_head_arity[r]))
 		found_clear()
 	}
 }
@@ -5152,7 +5139,7 @@ function query_find(r, keep,   n) {
 # Two bindings of the anonymous variables can project one row, so rows are
 # deduplicated on their encoded values rather than on the printed text: a
 # symbol and a string can print alike in text format and are still distinct.
-function query_emit(r,   k, n, key, row) {
+function query_emit(r,   k, n, key, vals) {
 	query_rows++
 	# A ground query stops at its first row, unless arithmetic in it may
 	# fail: which bindings an engine meets before that row depends on the
@@ -5164,31 +5151,23 @@ function query_emit(r,   k, n, key, row) {
 	}
 	n = rule_head_arity[r]
 	key = ""
-	for (k = 1; k <= n; k++)
-		key = key SUBSEP bind_val[rule_head_val[r, k]]
+	# The row is row 1 of vals, the shape found_add() and row_format() read.
+	for (k = 1; k <= n; k++) {
+		vals[1, k] = bind_val[rule_head_val[r, k]]
+		key = key SUBSEP vals[1, k]
+	}
 	if (key in query_seen)
 		return
 	grow(query_seen, key, 1)
 	if (found_keep) {
-		found_add(r, n)
+		found_add(vals, n)
 		return
 	}
 	# A row nobody will see is not worth formatting; it has been counted
 	# and deduplicated above, which is all -v and a ground query need.
 	if (!query_output)
 		return
-	row = format_field(bind_val[rule_head_val[r, 1]])
-	for (k = 2; k <= n; k++)
-		row = row FIELDSEP format_field(bind_val[rule_head_val[r, k]])
-	row_print(row_line(row))
-}
-
-# Found row i, n columns wide, in the output format.
-function found_format(i, n,   k, row) {
-	row = format_field(found_val[i, 1])
-	for (k = 2; k <= n; k++)
-		row = row FIELDSEP format_field(found_val[i, k])
-	return row_line(row)
+	row_print(row_format(vals, 1, n))
 }
 
 # A sorted query's rows are dropped once printed rather than held until
@@ -5225,19 +5204,26 @@ function found_clear() {
 # column; and the values of a join aggregate, which may fold while a query
 # holds its rows there, so it passes arrays of its own.
 
-# Keeps the current row, with its values' ranks and keys.
+# Keeps row 1 of vals, n columns wide, with its values' ranks and keys.
 # A row is charged once, as a stored tuple is, for all its columns.
-function found_add(r, n,   k, v, bytes) {
+function found_add(vals, n,   k, bytes) {
 	found_n++
 	bytes = 0
 	for (k = 1; k <= n; k++) {
-		v = bind_val[rule_head_val[r, k]]
-		found_val[found_n, k] = v
+		found_val[found_n, k] = vals[1, k]
 		bytes += length(found_val[found_n, k])
-		sort_rank[found_n, k] = value_rank(v)
-		sort_key[found_n, k] = value_key(v)
 	}
+	sort_row(found_n, found_val, found_n, n)
 	charge(1, bytes)
+}
+
+# Makes row i of the sort from columns 1 to n of row j of vals: their ranks
+# in sort_rank[] and keys in sort_key[].
+function sort_row(i, vals, j, n,   k) {
+	for (k = 1; k <= n; k++) {
+		sort_rank[i, k] = value_rank(vals[j, k])
+		sort_key[i, k] = value_key(vals[j, k])
+	}
 }
 
 # Puts the row numbers 1 to n into order[] in the order of their columns 1
@@ -5354,7 +5340,7 @@ function key_cmp(rank_a, x, rank_b, y) {
 #		one field.
 #
 # In csv and tsv a one-column row holding the empty string is written as ""
-# and \e, never as an empty line; see row_line().
+# and \e, never as an empty line; see row_format().
 #
 # csv and tsv drop the type: neither spells the symbol foo apart from the
 # string "foo", nor 42 apart from "42".  text keeps it, as source does.
@@ -5367,17 +5353,21 @@ function format_field(v) {
 	return format_value(v)
 }
 
-# A formatted row, made safe to print: a blank line only ever separates
-# blocks, so no row may print as one.  The only row that would is a single
-# column holding the empty string under csv or tsv (text quotes it, and a
-# second column brings a separator).  csv quotes that field, which RFC 4180
-# allows for any field.  tsv has no quoting, so it writes \e, an escape that
-# stands for the empty string; a value that really holds a backslash and an
-# e is written \\e, as every backslash is doubled.  \e is written only
-# here, where it is needed: an empty field beside others stays empty, so
-# most output is unchanged, and a reader that maps \e to nothing along with
-# the other escapes reads every row right.
-function row_line(row) {
+# Columns 1 to n of row i of vals as one line in the output format, made
+# safe to print: a blank line only ever separates blocks, so no row may
+# print as one.  The only row that would is a single column holding the
+# empty string under csv or tsv (text quotes it, and a second column brings
+# a separator).  csv quotes that field, which RFC 4180 allows for any field.
+# tsv has no quoting, so it writes \e, an escape that stands for the empty
+# string; a value that really holds a backslash and an e is written \\e, as
+# every backslash is doubled.  \e is written only here, where it is needed:
+# an empty field beside others stays empty, so most output is unchanged,
+# and a reader that maps \e to nothing along with the other escapes reads
+# every row right.
+function row_format(vals, i, n,   row, k) {
+	row = format_field(vals[i, 1])
+	for (k = 2; k <= n; k++)
+		row = row FIELDSEP format_field(vals[i, k])
 	if (row != "")
 		return row
 	if (opt_format == "csv")
