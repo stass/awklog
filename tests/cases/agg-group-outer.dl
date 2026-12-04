@@ -1,0 +1,8 @@
+% A group joins its atoms on a variable shared with the body as well as on
+% its own: classmates counts the other students in each course a student
+% takes, once per course they share.
+student(ann). student(bob). student(cid).
+takes(ann, algebra). takes(ann, poetry). takes(bob, algebra).
+takes(cid, algebra). takes(cid, poetry).
+classmates(P, N) :- student(P), N = count { takes(P, C), takes(Q, C), Q != P }.
+classmates(P, N)?

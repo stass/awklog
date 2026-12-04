@@ -1,0 +1,13 @@
+% A group may hold several positive atoms, joined as a body is: each
+% solution is one combination of matched rows.  Here a student's courses
+% are counted only when the course has a credit row, and their credits
+% summed over those rows.
+student(ann). student(bob). student(cid).
+takes(ann, algebra). takes(ann, poetry). takes(bob, algebra).
+takes(cid, dance).
+credits(algebra, 4). credits(poetry, 3).
+load(P, N, S) :-
+	student(P),
+	N = count { takes(P, C), credits(C, _) },
+	S = sum(K) { takes(P, C), credits(C, K) }.
+load(P, N, S)?

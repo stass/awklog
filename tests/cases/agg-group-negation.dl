@@ -1,0 +1,9 @@
+% A negation inside braces tests each solution of the group's atoms; a group
+% of only a negation has one solution or none.
+student(ann). student(bob). student(cid).
+takes(ann, algebra). takes(ann, poetry). takes(bob, algebra).
+lab(algebra).
+reading(P, N) :- student(P), N = count { takes(P, C), not lab(C) }.
+idle(P, N) :- student(P), N = count { not takes(P, _) }.
+reading(P, N)?
+idle(P, N)?

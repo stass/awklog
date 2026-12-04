@@ -272,6 +272,7 @@ function init(   code) {
 	expr_depth = 0
 	max_stratum = 0
 	join_stop = 0
+	fold_agg = 0
 	delta_active = 0
 	delta_lit = 0
 	delta_pending = 0
@@ -1523,7 +1524,7 @@ function parse_fold(r, i, s, ln, col,   a, last) {
 	parse_scope = a
 	parse_reducer_args(r, a, tok_ln, tok_col)
 	expect("{", "'{'")
-	last = parse_group(r, i, a)
+	last = parse_group(r, i)
 	expect("}", "'}'")
 	parse_scope = 0
 	agg_last[a] = last
@@ -1592,26 +1593,16 @@ function parse_reducer_args(r, a, ln, col,   argc, kind, val, aln, acol) {
 	}
 }
 
-# group := literal ("," literal)*   -- after position i, with exactly one
-# positive atom; returns the last position.
-function parse_group(r, i, a,   j, atoms) {
-	atoms = 0
+# group := literal ("," literal)*   -- after position i; returns the last
+# position.
+function parse_group(r, i,   j) {
 	j = i
 	for (;;) {
 		j = parse_literal(r, j + 1)
-		if (rule_lit_kind[r, j] == 1) {
-			atoms++
-			agg_atom[a] = j
-		}
 		if (lex_peek() != ",")
-			break
+			return j
 		lex_next()
 	}
-	if (atoms != 1)
-		die(source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
-			"syntax error: an aggregate's braces hold exactly one " \
-			"positive atom, not " atoms)
-	return j
 }
 
 # A reducer with its braces inside another aggregate's braces.
@@ -3215,10 +3206,10 @@ function check_head_safety(r, bound,   k, s, where) {
 	}
 }
 
-# A group is checked in its own scope.  Its atom binds its locals, and its
-# shared slots count as bound, since the aggregate runs only once the body
-# has bound them.  Every other literal of the group is then a test over
-# those: nothing inside braces assigns.
+# A group is checked in its own scope, as a body is.  Its positive atoms bind
+# its locals, and its shared slots count as bound, since the aggregate runs
+# only once the body has bound them.  Every other literal of the group is
+# then a test over those: nothing inside braces assigns.
 function check_group(r, a,   bound, i, s) {
 	i = agg_lit[a]
 	s = term_val[r, i, 1]
@@ -3227,20 +3218,22 @@ function check_group(r, a,   bound, i, s) {
 			"error: the result '" var_display(r, s) "' of an " \
 			"aggregate occurs inside its braces")
 	group_collect_shared(r, a)
-	group_check_reducer_var(r, a)
-	atom_mark_bound(r, agg_atom[a], bound)
+	for (i = agg_lit[a] + 1; i <= agg_last[a]; i++)
+		if (rule_lit_kind[r, i] == 1)
+			atom_mark_bound(r, i, bound)
+	group_check_reducer_var(r, a, bound)
 	for (s = 1; s <= agg_shared_n[a]; s++)
 		bound[agg_shared[a, s]] = 1
 	for (i = agg_lit[a] + 1; i <= agg_last[a]; i++) {
-		if (i == agg_atom[a] || lit_first_unbound(r, i, bound) == 0)
+		if (rule_lit_kind[r, i] == 1 || lit_first_unbound(r, i, bound) == 0)
 			continue
 		die(source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
 			"error: unsafe " rule_noun(r) ": variable '" \
 			var_display(r, lit_first_unbound(r, i, bound)) "' " \
-			"inside an aggregate's braces is not bound by its " \
-			"atom or outside the braces")
+			"inside an aggregate's braces is not bound by an atom " \
+			"there or outside the braces")
 	}
-	group_order_filters(r, a)
+	group_tail(r, a)
 }
 
 # The slots of group a that also occur outside every pair of braces, in
@@ -3254,9 +3247,10 @@ function group_collect_shared(r, a,   s) {
 	}
 }
 
-# The reducer's variable must be a local that the group's atom binds, or it
-# would hold one value for the whole group, or none.
-function group_check_reducer_var(r, a,   s, i, k, where) {
+# The reducer's variable must be a local that an atom of the group binds
+# (bound holds what they bind), or it would hold one value for the whole
+# group, or none.
+function group_check_reducer_var(r, a, bound,   s, where) {
 	s = agg_var[a]
 	if (s == 0)
 		return
@@ -3265,25 +3259,20 @@ function group_check_reducer_var(r, a,   s, i, k, where) {
 	if ((r, s) in slot_outer)
 		die(where, "error: the variable '" var_display(r, s) "' of " \
 			agg_fn[a] " occurs outside its braces")
-	i = agg_atom[a]
-	for (k = 1; k <= rule_lit_arity[r, i]; k++)
-		if (term_kind[r, i, k] == 1 && term_val[r, i, k] == s)
-			return
-	die(where, "error: the variable '" var_display(r, s) "' of " \
-		agg_fn[a] " is not bound by the atom inside its braces")
+	if (!(s in bound))
+		die(where, "error: the variable '" var_display(r, s) "' of " \
+			agg_fn[a] " is not bound by an atom inside its braces")
 }
 
-# The order the fold tests the group's other literals in,
-# agg_f[a, 1..agg_f_n[a]]: those that cannot fail, then those that can, each
-# in source order, so that a guard runs before the arithmetic it protects.
-function group_order_filters(r, a,   fallible, i) {
-	agg_f_n[a] = 0
-	for (fallible = 0; fallible <= 1; fallible++)
-		for (i = agg_lit[a] + 1; i <= agg_last[a]; i++) {
-			if (i == agg_atom[a])
-				continue
-			if (((r, i) in lit_fallible) == fallible)
-				agg_f[a, ++agg_f_n[a]] = i
+# The group's tail, agg_tail[a, 1..agg_tail_n[a]]: the literals that can
+# fail, in source order, which the plan puts after every other literal of
+# the group, as a body's tail follows its phase 1.
+function group_tail(r, a,   i) {
+	agg_tail_n[a] = 0
+	for (i = agg_lit[a] + 1; i <= agg_last[a]; i++)
+		if ((r, i) in lit_fallible) {
+			lit_tail[r, i] = 1
+			agg_tail[a, ++agg_tail_n[a]] = i
 		}
 }
 
@@ -3412,9 +3401,9 @@ function var_display(r, s) {
 # these diagnostics.
 #
 # A scope is the main body, with the head, or one group.  A group sees the
-# main body's type of a variable it shares, but its atom never types one:
-# the aggregate succeeds on an empty group too, so the atom says nothing
-# about the shared variable's values.  Types live in arrays local to the
+# main body's type of a variable it shares, but its atoms never type one:
+# the aggregate succeeds on an empty group too, so they say nothing about
+# the shared variable's values.  Types live in arrays local to the
 # statement's check, slot -> base type and slot -> the column that gave it.
 
 function static_check(r,   types, srcs, i, k, p) {
@@ -4016,19 +4005,42 @@ function negation_indexes(r,   i) {
 # though not always at the same binding.  The price is that a tail literal
 # never prunes a scan early.
 #
-# A group's literals are not planned: the fold runs them.  Returns the
-# length of the plan.
-function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
-    size) {
-	n = rule_body_n[r]
-	n1 = rule_main_n[r] - rule_tail_n[r]
-	array_clear(plan_done)
+# Returns the length of the plan.
+function plan_rule(r, d,   n, i) {
 	array_clear(plan_bound)
-	np = 0
+	n = plan_scope(r, d, 0, 0, rule_main_n[r] - rule_tail_n[r])
+	for (i = 1; i <= rule_tail_n[r]; i++)
+		plan[++n] = rule_tail[r, i]
+	return n
+}
+
+# The plan of the group of aggregate a, planned as a body is, with its
+# shared slots already bound.  It goes in plan[] past every position the
+# body's plan can use, so a fold run from inside the body's join leaves the
+# body's plan and bindings alone.  Returns where the plan ends.
+function plan_group(r, a,   n, k) {
+	array_clear(plan_bound)
+	for (k = 1; k <= agg_shared_n[a]; k++)
+		plan_bound[agg_shared[a, k]] = 1
+	n = rule_body_n[r]
+	n = plan_scope(r, 0, a, n,
+		n + agg_last[a] - agg_lit[a] - agg_tail_n[a])
+	for (k = 1; k <= agg_tail_n[a]; k++)
+		plan[++n] = agg_tail[a, k]
+	return n
+}
+
+# Phase 1 of the literals of scope (0 for the body, else an aggregate), into
+# plan[np + 1..n1], given plan_bound.
+function plan_scope(r, d, scope, np, n1,   n, i, best, best_bound, best_size,
+    nb, size) {
+	n = rule_body_n[r]
+	array_clear(plan_done)
 	# A designated delta literal goes first: every derivation this run is
 	# allowed to make must use it, and its relation is the
 	# smallest one in play, so placing it anywhere else would only scan
 	# more rows to reach the same answers.
+	# Only a body has a delta literal (scope 0), so it takes position 1.
 	if (d > 0) {
 		np = 1
 		plan[1] = d
@@ -4043,7 +4055,7 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 		best = 0
 		for (i = 1; i <= n; i++)
 			if (!(i in plan_done) && rule_lit_kind[r, i] != 1 &&
-			    lit_scope[r, i] == 0 && !((r, i) in lit_tail) &&
+			    lit_scope[r, i] == scope && !((r, i) in lit_tail) &&
 			    lit_first_unbound(r, i, plan_bound) == 0) {
 				best = i
 				break
@@ -4056,7 +4068,7 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 			best_bound = -1
 			best_size = 0
 			for (i = 1; i <= n; i++) {
-				if ((i in plan_done) || lit_scope[r, i] != 0 ||
+				if ((i in plan_done) || lit_scope[r, i] != scope ||
 				    rule_lit_kind[r, i] != 1)
 					continue
 				nb = plan_bound_count(r, i)
@@ -4075,7 +4087,7 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 		# dropping a filter should that ever stop holding.
 		if (best == 0)
 			for (i = 1; i <= n; i++)
-				if (!(i in plan_done) && lit_scope[r, i] == 0 &&
+				if (!(i in plan_done) && lit_scope[r, i] == scope &&
 				    !((r, i) in lit_tail)) {
 					best = i
 					break
@@ -4085,8 +4097,6 @@ function plan_rule(r, d,   n, n1, np, i, best, best_bound, best_size, nb,
 		plan_done[best] = 1
 		plan_mark(r, best)
 	}
-	for (i = 1; i <= rule_tail_n[r]; i++)
-		plan[++np] = rule_tail[r, i]
 	return np
 }
 
@@ -4116,10 +4126,14 @@ function plan_bound_count(r, i,   k, n) {
 # Recursive nested-loop join over one binding environment: each level binds
 # what its literal needs, recurses, then undoes exactly its own bindings.
 # Nothing is materialised between literals, so there are no binding tables to
-# allocate or copy.  Depth is the body length, so it stays small.
+# allocate or copy.  Depth is the body length, plus a group's while a fold
+# runs, so it stays small.
 function join(r, n, pos,   i, kind, p, c, k, t, source) {
 	if (pos > n) {
-		if (rule_is_query[r])
+		if (fold_agg)
+			agg_add(r, agg_lit[fold_agg], fold_agg,
+				agg_var[fold_agg] ? bind_val[agg_var[fold_agg]] : "")
+		else if (rule_is_query[r])
 			query_emit(r)
 		else
 			emit_head(r)
@@ -4798,26 +4812,27 @@ function hex_operand(e, j, v, what, low, high,   x) {
 
 # ------------------------------------------------------------- aggregates ---
 #
-# "V = reducer { group }" folds the tuples of the group's one positive atom
-# that pass the group's other literals, for one binding of its shared slots,
-# the variables it has in common with the body outside the braces.  Its atom
-# gives a negative edge, so the relation is complete before the aggregate
-# runs, and the fold reads every tuple of it that matches the atom's bound
-# arguments, the shared variables and constants: through the index join()
-# would use for those positions, or the whole relation under -I or when
-# nothing is bound.  Both give the same tuples, so which ones a fold sees
-# depends on the relation alone, not on the engine or -I.  A fold's result is
-# therefore fixed for the run, and is kept per aggregate and shared values
-# (agg_memo), a cell each; each new set of shared values reads its tuples
-# once.  Every tuple examined is a step.  Folds never nest, so one set of
-# accumulators serves them all.
+# "V = reducer { group }" folds the solutions of its group, for one binding
+# of its shared slots, the variables it has in common with the body outside
+# the braces.  The group is joined as a body is: each solution is one
+# combination of matched tuples, one per positive atom, that passes the
+# group's tests.  Every relation the group reads gives a negative edge, so
+# it is complete before the aggregate runs, and each atom reads the tuples
+# that match its bound arguments through the index join() would use for
+# those positions, or the whole relation under -I or when nothing is bound.
+# Both give the same tuples, so the solutions a fold sees depend on the
+# relations alone, not on the engine or -I.  A fold's result is therefore
+# fixed for the run, and is kept per aggregate and shared values (agg_memo),
+# a cell each; each new set of shared values joins its group once.  Every
+# tuple examined is a step.  Folds never nest, so one set of accumulators
+# serves them all.
 #
-# A fold is a bag over the matched tuples, not a set of the reducer's
-# values: two tuples that give one value count twice in count and sum, and
-# appear twice in join.  The results do not depend on the order the tuples
-# are stored in, which the engines differ on: count and sum are order-free
-# (see agg_sum_add()), min and max take the order comparisons use, and join
-# sorts its values by that order before it joins them.
+# A fold is a bag over the solutions, not a set of the reducer's values: two
+# solutions that give one value count twice in count and sum, and appear
+# twice in join.  The results do not depend on the order the tuples are
+# stored in, which the engines differ on: count and sum are order-free (see
+# agg_sum_add()), min and max take the order comparisons use, and join sorts
+# its values by that order before it joins them.
 
 # Literal i, aggregate a, for the current binding: assigns its result or
 # tests it against the bound one.  min or max over no tuple has no value,
@@ -4855,47 +4870,32 @@ function agg_value(r, i,   a, key, k) {
 }
 
 # Folds the group of aggregate a, written at literal i: its encoded result,
-# or "" for none.  The atom binds at a depth past every position of the
-# body's plan, so undoing a tuple's bindings never touches the join's.  A
-# source of one row is read before anything else runs, as in join(), so no
-# other lookup can overwrite found_row first.
-function agg_fold(r, i, a,   p, j, t, depth, source, c) {
+# or "" for none.  The group runs through join(), whose leaf feeds the
+# reducer while fold_agg names the aggregate; folds never nest, so one
+# global serves.  The relations a group reads are complete before it first
+# runs, so its plan is made then and kept (agg_plan), and only copied back
+# into plan[] for each later fold.
+function agg_fold(r, i, a,   n, k) {
 	stat_folds++
 	agg_count = 0
 	agg_low = agg_mid = agg_high = 0
 	agg_best = ""
 	agg_bytes = 0
-	p = rule_lit_pred[r, agg_atom[a]]
-	depth = rule_body_n[r] + 1
-	source = index_source(r, agg_atom[a], p)
-	c = source_count(source, p)
-	for (j = 1; j <= c; j++) {
-		t = source_tuple(source, p, j)
-		stat_tuple_scans++
-		step_take()
-		if (match_tuple(r, agg_atom[a], t, depth) && group_holds(r, a))
-			agg_add(r, i, a, agg_var[a] ? bind_val[agg_var[a]] : "")
-		unbind(depth)
+	if (!(a in agg_plan_n)) {
+		agg_plan_n[a] = plan_group(r, a)
+		for (k = rule_body_n[r] + 1; k <= agg_plan_n[a]; k++)
+			agg_plan[a, k] = plan[k]
 	}
+	n = agg_plan_n[a]
+	for (k = rule_body_n[r] + 1; k <= n; k++)
+		plan[k] = agg_plan[a, k]
+	fold_agg = a
+	join(r, n, rule_body_n[r] + 1)
+	fold_agg = 0
 	return agg_result(r, i, a)
 }
 
-# Whether every other literal of group a holds for the tuple just matched,
-# in the order check_group() fixed.
-function group_holds(r, a,   j, f) {
-	for (j = 1; j <= agg_f_n[a]; j++) {
-		f = agg_f[a, j]
-		if (rule_lit_kind[r, f] == 2) {
-			if (!eval_negation(r, f))
-				return 0
-		} else if (!eval_compare(r, f)) {
-			return 0
-		}
-	}
-	return 1
-}
-
-# Adds value v, the reducer's variable for the tuple just matched, to the
+# Adds value v, the reducer's variable for the solution just reached, to the
 # fold of aggregate a; count has no variable and reads only the count.
 function agg_add(r, i, a, v,   fn) {
 	agg_count++

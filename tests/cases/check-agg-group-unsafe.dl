@@ -1,0 +1,5 @@
+% A variable inside braces must be bound by an atom there or outside the
+% braces, whatever else the group holds.
+takes(ann, algebra). credits(algebra, 4).
+n(N) :- N = count { takes(_, C), credits(C, _), K > 2 }.
+n(N)?

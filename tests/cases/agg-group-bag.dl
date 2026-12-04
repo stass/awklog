@@ -1,0 +1,8 @@
+% Over several atoms a fold is still a bag over the solutions: two courses
+% worth 3 credits each add 3 twice, and join lists 3 twice.
+student(ann).
+takes(ann, algebra). takes(ann, poetry). takes(ann, dance).
+credits(algebra, 3). credits(poetry, 3). credits(dance, 2).
+total(P, S, L) :- student(P), S = sum(K) { takes(P, C), credits(C, K) },
+	L = join(K, "+") { takes(P, C), credits(C, K) }.
+total(P, S, L)?

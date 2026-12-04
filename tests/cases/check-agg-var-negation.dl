@@ -1,0 +1,5 @@
+% The aggregated variable must be bound by a positive atom: a negation in
+% the braces binds nothing.
+takes(ann, algebra). lab(physics).
+n(S) :- S = sum(X) { takes(_, C), not lab(X) }.
+n(S)?

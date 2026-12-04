@@ -1,0 +1,1 @@
+check-agg-group-unsafe.dl:4:49: error: unsafe rule: variable 'K' inside an aggregate's braces is not bound by an atom there or outside the braces

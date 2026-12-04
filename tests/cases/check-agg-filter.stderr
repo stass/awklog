@@ -1,1 +1,1 @@
-check-agg-filter.dl:4:32: error: unsafe rule: variable 'Y' inside an aggregate's braces is not bound by its atom or outside the braces
+check-agg-filter.dl:4:32: error: unsafe rule: variable 'Y' inside an aggregate's braces is not bound by an atom there or outside the braces

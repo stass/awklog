@@ -348,8 +348,8 @@ parenthesis, so `length(a, 4).` is a fact and `length(W, N)` an atom, while
 
 **Aggregates.** `V = reducer { group }` folds a group of rows into one
 value and binds it to `V`, or, when `V` is already bound, tests that it
-equals that value. The group is one positive atom and, optionally, filters
-after or before it: comparisons and negations, separated by commas.
+equals that value. The group is a body of its own: positive atoms,
+negations and comparisons, separated by commas, in any order.
 
 ```prolog
 size(C, N) :- course(C), N = count { takes(_, C) }.
@@ -372,11 +372,17 @@ group, so it is not a column of a query and does not bind anything outside.
 Above, `C` is shared and `P`, `K` and `G` are local. The group of each
 `course` value is folded once, and a course with no rows still gets a row:
 `0` from `count` and `sum`, `""` from `join`. `X` must be a named variable
-local to the group and bound by its atom.
+local to the group and bound by an atom of it.
 
-A fold counts the **matched rows, not the distinct values** of `X`: two
+The group is joined as a rule body is, and each of its **solutions** is one
+combination of matched rows, one per positive atom, that passes its tests:
+`S = sum(K) { takes(P, C), credits(C, K) }` adds the credits of each
+course `P` takes that has a credit row. A group of only negations and
+comparisons over shared variables has one solution or none.
+
+A fold counts the **solutions, not the distinct values** of `X`: two
 students with equal grades both count, both add to `sum`, and both appear
-in `join`. `join` orders its values by the total order comparisons use (see
+in `join`, and so do two courses with equal credits above. `join` orders its values by the total order comparisons use (see
 Semantics), so its text does not depend on the order the rows were stored
 in; equal values are repeated.
 
@@ -391,10 +397,9 @@ to a variable of its own first, so `N = count { p(_) } + 1` is
 is `total(T) :- q, T = sum(X) { p(X) }.` That variable is
 never shown as a query's column. An aggregate may not stand inside
 another aggregate's braces. A wrong number of arguments
-(`join takes 2 arguments, not 1`) or braces holding no positive atom or
-more than one are syntax errors. The variables inside the braces must be
-bound there, by the atom or as shared variables; nothing inside braces
-assigns.
+(`join takes 2 arguments, not 1`) is a syntax error. The variables inside
+the braces must be bound there, by an atom or as shared variables; nothing
+inside braces assigns.
 
 **Constraints** use the headless spelling of answer set programming (clingo,
 DLV): `:- body.` states that the body must have no match. It is not
@@ -549,8 +554,8 @@ or of the head give two types is an error too (`variable 'S' can never match:
 column state of status/2 holds symbols, column level of priority/2 holds
 integers`). Only declared columns give a type: an expression, an assignment
 or an aggregate never does. Inside an aggregate's braces, a shared variable
-keeps the type the rest of the body gives it, but the group's own atom never
-types one, since an aggregate succeeds on an empty group too. An interval
+keeps the type the rest of the body gives it, but the group's own atoms never
+type one, since an aggregate succeeds on an empty group too. An interval
 is not checked here: a constant outside it simply never matches, and an
 ordering against one draws no warning.
 
@@ -1096,12 +1101,13 @@ literal read only once, too: a query such as `edge(X, 5)?` builds a full
 index of `edge` on its second column, costing one scan and about one entry
 per row, though a single scan would have answered it.
 
-An aggregate reads the rows of its relation that match its atom's bound
-arguments (the shared variables and any constants) once for each new set of
-values of its shared variables, through the same index a join would use:
+An aggregate joins its group once for each new set of values of its
+shared variables, each atom reading the rows that match its bound arguments
+(the shared variables, any constants and what the group's earlier atoms
+bound) through the same index a join would use:
 `N = count { takes(_, C) }` for every course reads only that course's rows
 of `takes`, so its cost is about the size of `takes` in all. Under `-I`, or
-when nothing in the atom is bound, it scans the whole relation instead, so
+when nothing in an atom is bound, that atom scans the whole relation instead, so
 the same program costs the number of courses times the size of `takes`.
 The result is kept for the rest of the run, one cell each, so a set of
 values met again costs one lookup.
@@ -1305,8 +1311,9 @@ with the file and line number each came from. All the real work happens in
    or a head variable never bound, is unsafe. An aggregate waits like a
    literal that can fail, and is ready once its shared variables are bound;
    it then assigns its variable, or tests it when it is bound already. Each
-   group is checked first, on its own: its atom and its shared variables
-   bind everything its filters read. This ignores the
+   group is checked first, on its own: its atoms and its shared variables
+   bind everything its other literals read, and those that can fail form
+   the group's tail. This ignores the
    order the body is written in, because evaluation reorders it anyway. The
    same stage warns about a predicate that is read but never defined, one
    that is derived but never read, and under `-T` one that only facts state
@@ -1427,13 +1434,13 @@ the finished relations, since a failed binding derives nothing. That is why
 a program fails under one evaluator exactly when it fails under the other,
 assignments or not.
 
-An aggregate in the tail folds its group: it reads the rows of the group's
-relation that match the atom's bound arguments, through an index as a join
-does (the whole relation under `-I`), matches each against the atom with
-the shared variables bound,
-runs the filters, those that cannot fail first, and adds what passes to
-the fold. The relation is complete, so the result depends on the relation
-and the shared values alone: it is kept, under the aggregate and those
+An aggregate in the tail folds its group: it runs the group through the
+same join as a body, with the shared variables bound, and adds each
+solution to the fold where a body would derive a head. The group is planned
+as a body is, its tests that can fail after everything else, once, when it
+first runs, and its plan sits in the join's plan past the body's positions,
+so the fold's bindings and the body's never meet. The relations it reads are
+complete, so the result depends on them and the shared values alone: it is kept, under the aggregate and those
 values, for the rest of the run, and `-v` counts the folds and the lookups
 that found a kept result. `count` and `sum` do not depend on the order of
 the rows: `sum` adds each value in three limbs of 26 bits, carrying after
