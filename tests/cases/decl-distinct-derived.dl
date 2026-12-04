@@ -1,0 +1,13 @@
+% A row a rule derives is not a statement: a rule may derive a row a fact
+% states.  A relation that is not distinct may state a row twice, declared
+% or not.
+#decl reach(from: symbol, to: symbol) distinct.
+#decl hop(from: symbol, to: symbol).
+edge(a, b). edge(b, c). edge(a, b).
+hop(c, d). hop(c, d).
+reach(a, b).
+reach(a, c).
+reach(X, Y) :- edge(X, Y).
+reach(X, Y) :- hop(X, Y).
+reach(X, Z) :- reach(X, Y), edge(Y, Z).
+reach(X, Y)?

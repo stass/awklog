@@ -1,0 +1,14 @@
+% distinct stands among the multiplicity clauses, before or after them, and
+% each is reported: the restatement as the fact is loaded, the clauses at
+% their check point.
+#decl reg(name: symbol).
+#decl width(reg: reg, bits: 1..64) one per reg, distinct.
+#decl alias(name: symbol, reg: reg) distinct, lone per name.
+reg(a). reg(b). reg(c).
+width(a, 8).
+width(a, 16).
+width(b, 8).
+width(a, 8).
+alias(x, a).
+alias(x, b).
+alias(x, a).

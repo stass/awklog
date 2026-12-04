@@ -1,0 +1,3 @@
+% A lone over every column always holds.  The distinct given after it is
+% read before the error is reported, so the message does not suggest it.
+#decl r(a: integer) lone per a, distinct.

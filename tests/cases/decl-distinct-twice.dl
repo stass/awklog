@@ -1,0 +1,2 @@
+% A clause word is given at most once.
+#decl edge(from: symbol, to: symbol) distinct, lone per from, distinct.

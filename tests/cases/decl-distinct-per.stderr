@@ -1,0 +1,1 @@
+decl-distinct-per.dl:2:38: error: distinct takes no per: it is about whole rows

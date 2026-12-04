@@ -1,0 +1,3 @@
+% A lone over every column always holds, and with distinct already given
+% the message does not suggest it.
+#decl r(a: integer) distinct, lone per a.

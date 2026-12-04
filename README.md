@@ -533,22 +533,50 @@ relation, so `#decl term(name: symbol) one.` asks for exactly one row.
 ```
 
 Here every employee has exactly one manager, and a room holds at most one
-course in a given hour. `per`, `lone`, `one` and `some` are words only
-there.
+course in a given hour.
+
+The clause `distinct` is about the source text rather than the relation:
+it reports a row that more than one fact states. A relation is a set, so
+the row is stored once either way, and no multiplicity clause could see
+the repeat. All the program's facts count, from every file; a row a rule
+derives is not a statement, so a rule may derive a row a fact states.
+`distinct` may stand among the other clauses (`one per reg, distinct`).
+A restatement is bad data, handled as a fact that does not fit its
+declaration is (see "When a row is stored" below): each is reported at its
+fact, naming where the row was first stated, so a row stated three times is
+reported twice, and the run stops before evaluation, under `-c` too. A fact
+that does not fit is reported once however often it is stated, and `-v`
+still counts a restatement among the duplicate facts.
+
+```prolog
+#decl reserved(device: symbol, bit: 0..15) distinct.
+reserved(iob, 3).
+reserved(iob, 3).
+```
+
+```text
+regs.dl:3:1: error: reserved: row stated twice, first at regs.dl:2:1 (distinct): reserved(iob, 3)
+```
+
+`per`, `lone`, `one`, `some` and `distinct` are words only among the
+clauses.
 
 Each declaration is checked as it is read: a relation is declared at most
 once, whatever the arity (`relation status is declared twice`); its column
 names are distinct (`column name repeats: task`); an interval is not empty
-(`empty interval 100..0`). A clause names columns
-of its declaration (`manager has no column staff`), each once; a key of
-every column is refused, since a relation never holds a row twice (`lone
-per (to, from) names every column of edge, so it always holds`), and so is
-`lone` on a relation without columns, which holds at most one row anyway
-(`lone: flag has no columns, so it always holds`); `some` and
-`one` take one column, typed by a domain, whose values they require (`some
-per course: column course is not typed by a declared relation, so it has no
-values to require`); and no two clauses of a declaration name the same
-columns (`lone per emp and one per emp name the same columns`).
+(`empty interval 100..0`). A clause names columns of its declaration
+(`manager has no column staff`), each once; a key of every column is
+refused, since a relation never holds a row twice (`lone per (to, from)
+names every column of edge, so it always holds; distinct reports a row
+stated twice`, without the part after the semicolon when the declaration has
+`distinct`), and so is `lone` on a relation without columns, which holds at
+most one row anyway (`lone: flag has no columns, so it always holds`);
+`some` and `one` take one column, typed by a domain, whose values they
+require (`some per course: column course is not typed by a declared
+relation, so it has no values to require`); and no two clauses of a
+declaration name the same columns (`lone per emp and one per emp name the
+same columns`). `distinct` takes no `per` (`distinct takes no per: it is
+about whole rows`), and is given at most once (`distinct is given twice`).
 Once the whole program is read, a type other than `integer`, `symbol`,
 `string` or an interval must name a declared relation, which may be
 declared further on (`unknown type int: a column holds integer,
@@ -1006,11 +1034,10 @@ rules.dl:1:1: error: unsafe rule: variable 'X' in the head of p/1 is not bound b
 An error in the program stops the run at the first one; there is no error
 recovery. Errors in the data are listed in full, and then the run stops
 with status 1: every fact that does not fit its declaration, every
-violation of a `#decl` due at a check point (see
-[The language](#the-language)), and every violated constraint (below).
-Usage errors
-carry no location: `awklog: unknown output format: json`,
-`awklog: notes.dl: cannot open`.
+restatement of a row of a `distinct` relation, every violation of a `#decl`
+due at a check point (see [The language](#the-language)), and every violated
+constraint (below). Usage errors carry no location: `awklog: unknown output
+format: json`, `awklog: notes.dl: cannot open`.
 
 **Standard output is all or nothing.** Query rows, and the export of `-E`,
 are held back until the last query has run, and a run that stops with an

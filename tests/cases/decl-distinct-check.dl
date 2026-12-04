@@ -1,0 +1,6 @@
+% -c reports a row stated twice, and stops with status 1.
+#decl color(name: symbol) distinct.
+color(red).
+color(green).
+color(red).
+color(N)?

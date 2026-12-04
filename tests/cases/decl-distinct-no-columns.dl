@@ -1,0 +1,6 @@
+% A relation without columns holds one row, and stating it twice is reported
+% like any other row.
+#decl flag distinct.
+flag.
+flag().
+flag?

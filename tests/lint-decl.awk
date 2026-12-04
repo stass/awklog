@@ -11,9 +11,10 @@
 # table in BEGIN allows it: parsing a #decl, attaching the declarations
 # once the program is read, checking each fact against its declaration
 # and under -T requiring one, which can only refuse the fact or stop the
-# run, asking whether a relation is declared
-# for the undefined-predicate warning and finding the domains declarations
-# read for the unused-predicate warnings, which can only silence one, filing
+# run, reporting a row a distinct relation states twice, which can only
+# stop the run, asking whether a relation is declared for the
+# undefined-predicate warning and finding the domains declarations read
+# for the unused-predicate warnings, which can only silence one, filing
 # the declaration checks under their check points and running them at
 # each, which can only stop the run, writing the declared relations under
 # -E, which only prints them, and the -v statistics.
@@ -21,6 +22,7 @@
 BEGIN {
 	may_call["END", "decl_resolve"] = 1
 	may_call["load_facts", "decl_fact_fits"] = 1
+	may_call["load_facts", "decl_fact_stated"] = 1
 	may_call["check_unused", "decl_domain_reads"] = 1
 	may_call["check_undefined", "decl_defines"] = 1
 	may_call["END", "decl_plan"] = 1

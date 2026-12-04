@@ -1,1 +1,1 @@
-decl-mult-syntax-word.dl:1:42: syntax error: expected lone, one or some, found 'unique'
+decl-mult-syntax-word.dl:1:42: syntax error: expected lone, one, some or distinct, found 'unique'

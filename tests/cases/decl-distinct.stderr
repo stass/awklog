@@ -1,0 +1,5 @@
+decl-distinct.dl:10:1: error: devs_reserved: row stated twice, first at decl-distinct.dl:7:1 (distinct): devs_reserved(iob, 3)
+decl-distinct.dl:11:1: error: devs_reserved: row stated twice, first at decl-distinct.dl:9:1 (distinct): devs_reserved(cpu, 0)
+decl-distinct.dl:11:47: error: devs_reserved: row stated twice, first at decl-distinct.dl:9:1 (distinct): devs_reserved(cpu, 0)
+decl-distinct.dl:18:1: error: devs_reserved: row stated twice, first at decl-distinct.dl:8:1 (distinct): devs_reserved(iob, 4)
+decl-distinct.dl:22:1: error: devs_reserved(cpu, 16): 16 is outside 0..15 (column bit)

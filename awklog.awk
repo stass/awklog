@@ -2308,10 +2308,13 @@ function expect(kind, what) {
 #	decl_mul_mask[d, j]	the columns after its per, as a projection mask
 #	decl_mul_col[d, j]	the column of "some per c" or "one per c"
 #	decl_mul_text[d, j]	the clause as messages quote it
+#	decl_distinct[d]	set when its clauses include distinct
+#	decl_stated[key]	the first fact to state the row of that key,
+#				for each stated row of a distinct relation
 
 # declaration := "#decl" name ["(" [column ("," column)*] ")"]
 #	[clause ("," clause)*] "."
-function decl_parse(query_only,   d, seen, clauses, what) {
+function decl_parse(query_only,   d, seen, clauses, what, every) {
 	lex_next()
 	if (query_only)
 		die(source_where(tok_ln, tok_col),
@@ -2348,24 +2351,49 @@ function decl_parse(query_only,   d, seen, clauses, what) {
 			what = ""
 		} else if (pk_kind != "IDENT")
 			expect(".", (what == "" ? "" : what " or ") "'.'")
-		decl_parse_clause(d, what)
+		decl_parse_clause(d, what, every)
 	}
+	# A lone over every column is reported only here, once every clause is
+	# read, since a distinct after it decides how the message ends.
+	if (("where" in every))
+		die(every["where"], "error: " every["text"] " names every " \
+			"column of " decl_name[d] ", so it always holds" \
+			((d in decl_distinct) ? "" : \
+			"; distinct reports a row stated twice"))
 	lex_next()
 }
 
-# clause := ("lone" | "one" | "some") ["per" columns], as clause j of
-# declaration d.  The words are Alloy's multiplicities: lone is at most one
-# row, some at least one, one exactly one.  The columns are kept as a
-# projection mask, which is also what two clauses must not share.  what,
+# clause := ("lone" | "one" | "some") ["per" columns] | "distinct", as
+# clause j of declaration d.  The words are Alloy's multiplicities: lone is
+# at most one row, some at least one, one exactly one.  The columns are kept
+# as a projection mask, which is also what two clauses must not share.  what,
 # when not empty, is another token that was also expected here.
-function decl_parse_clause(d, what,   where, j, n, text) {
+#
+# distinct is not a multiplicity: a relation is a set, so no clause over its
+# rows could see a row stated twice.  It is a flag that load_facts() reads
+# through decl_fact_stated(), as the facts are stored.
+#
+# A lone clause over every column always holds, an error that decl_parse()
+# reports once the declaration is read; every[] keeps the first such
+# clause's location and text for it.
+function decl_parse_clause(d, what, every,   where, j, n, text) {
 	lex_next()
 	where = source_where(tok_ln, tok_col)
 	if (tok_kind != "IDENT" ||
-	    (tok_text != "lone" && tok_text != "one" && tok_text != "some"))
+	    (tok_text != "lone" && tok_text != "one" && tok_text != "some" &&
+	    tok_text != "distinct"))
 		die(where, "syntax error: expected " \
-			(what == "" ? "" : what ", ") "lone, one or some, found " \
-			token_desc(tok_kind, tok_text))
+			(what == "" ? "" : what ", ") "lone, one, some or " \
+			"distinct, found " token_desc(tok_kind, tok_text))
+	if (tok_text == "distinct") {
+		if ((d in decl_distinct))
+			die(where, "error: distinct is given twice")
+		if (lex_peek() == "IDENT" && pk_text == "per")
+			die(where, "error: distinct takes no per: it is about " \
+				"whole rows")
+		decl_distinct[d] = 1
+		return
+	}
 	j = ++decl_mul_n[d]
 	decl_mul_word[d, j] = tok_text
 	n = decl_parse_per(d, j)
@@ -2373,9 +2401,11 @@ function decl_parse_clause(d, what,   where, j, n, text) {
 	if (decl_mul_word[d, j] == "lone" && decl_arity[d] == 0)
 		die(where, "error: " text ": " decl_name[d] " has no columns, " \
 			"so it always holds")
-	if (decl_mul_word[d, j] == "lone" && n == decl_arity[d])
-		die(where, "error: " text " names every column of " \
-			decl_name[d] ", so it always holds")
+	if (decl_mul_word[d, j] == "lone" && n == decl_arity[d] &&
+	    !("where" in every)) {
+		every["where"] = where
+		every["text"] = text
+	}
 	if (decl_mul_word[d, j] != "lone" && n > 1)
 		die(where, "error: " text ": some and one take one column")
 	if (decl_mul_word[d, j] != "lone" && n == 1 &&
@@ -2542,6 +2572,26 @@ function decl_fact_fits(f, p, n, argv,   why) {
 	return 0
 }
 
+# Whether fact f, a row of predicate p that fits its declaration, is the
+# first statement of its row, when the declaration is distinct; a
+# restatement is reported at the fact, naming the first.  Only a distinct
+# relation's rows are recorded.  Like fact_key, the record is not charged
+# against -L, since the statements it follows are already held.
+function decl_fact_stated(f, p, n, argv,   d, first) {
+	if (!(p in decl_of) || !(decl_of[p] in decl_distinct))
+		return 1
+	d = decl_of[p]
+	if (!(fact_key[f] in decl_stated)) {
+		decl_stated[fact_key[f]] = f
+		return 1
+	}
+	first = decl_stated[fact_key[f]]
+	stderr_line(statement_where(-f) ": error: " decl_name[d] ": row " \
+		"stated twice, first at " statement_where(-first) \
+		" (distinct): " decl_row_text(d, n, argv))
+	return 0
+}
+
 # Whether predicate p has a declaration, which defines it for the
 # undefined-predicate warning.
 function decl_defines(p) {
@@ -2628,7 +2678,10 @@ function decl_misfit(d, n, argv,   k, v, base, x, why) {
 	return ""
 }
 
+# A row as a fact would state it; a row without columns is the bare name.
 function decl_row_text(d, n, argv,   text, k) {
+	if (n == 0)
+		return decl_name[d]
 	text = decl_name[d] "("
 	for (k = 1; k <= n; k++)
 		text = text (k > 1 ? ", " : "") format_value(argv[k])
@@ -3094,6 +3147,10 @@ function decl_mark(p) {
 # stored once.  The report is written straight to standard error and charges
 # nothing, so the good facts cost what they would without the bad ones.
 #
+# A row a distinct relation states again is bad data too, and counts in
+# fact_misfits the same way; the row is stored once either way, so the
+# repeat is counted as a duplicate like any other.
+#
 # Each misfit is also listed under its predicate, as misfit_fact[p, i] for i
 # up to misfit_n[p], so that a "some" or "one" clause does not report a value
 # the user did write a row for as missing (misfit_holds()).
@@ -3117,6 +3174,8 @@ function load_facts(   f, p, n, argv) {
 			stat_input_facts++
 		else
 			stat_dup_facts++
+		if (!decl_fact_stated(f, p, n, argv))
+			fact_misfits++
 	}
 	limit_at_statement(0, "")
 }

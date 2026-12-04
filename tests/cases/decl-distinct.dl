@@ -1,0 +1,24 @@
+% A row of a distinct relation stated again is reported at each restatement,
+% in source order, naming where the row was first stated; a row stated three
+% times is reported twice, both against the first.  The row is stored once,
+% loading goes on, and the run stops before evaluation.
+#decl devs_reserved(device: symbol, bit: 0..15) distinct.
+
+devs_reserved(iob, 3).
+devs_reserved(iob, 4).
+devs_reserved(cpu, 0).
+devs_reserved(iob, 3).
+devs_reserved(cpu, 0). devs_reserved(cpu, 1). devs_reserved(cpu, 0).
+
+% Statements far apart count as well.
+devs_reserved(cpu, 2).
+devs_reserved(mem, 7).
+devs_reserved(mem, 8).
+devs_reserved(mem, 9).
+devs_reserved(iob, 4).
+
+% A row that does not fit is reported once, as a misfit, however often it
+% is stated.
+devs_reserved(cpu, 16).
+devs_reserved(cpu, 16).
+devs_reserved(D, B)?

@@ -1,0 +1,1 @@
+decl-distinct-no-columns.dl:5:1: error: flag: row stated twice, first at decl-distinct-no-columns.dl:4:1 (distinct): flag

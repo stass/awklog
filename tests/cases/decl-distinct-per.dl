@@ -1,0 +1,2 @@
+% distinct is about whole rows, so it takes no per.
+#decl edge(from: symbol, to: symbol) distinct per from.

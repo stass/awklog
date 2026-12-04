@@ -1,0 +1,5 @@
+decl-distinct-clauses.dl:11:1: error: width: row stated twice, first at decl-distinct-clauses.dl:8:1 (distinct): width(a, 8)
+decl-distinct-clauses.dl:14:1: error: alias: row stated twice, first at decl-distinct-clauses.dl:12:1 (distinct): alias(x, a)
+decl-distinct-clauses.dl:5:1: error: width: 2 rows for reg=a (one per reg): width(a, 8), width(a, 16)
+decl-distinct-clauses.dl:5:1: error: width: no row for reg=c (one per reg)
+decl-distinct-clauses.dl:6:1: error: alias: 2 rows for name=x (lone per name): alias(x, a), alias(x, b)

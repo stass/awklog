@@ -1,1 +1,1 @@
-decl-mult-lone-every.dl:2:38: error: lone per (to, from) names every column of edge, so it always holds
+decl-mult-lone-every.dl:2:38: error: lone per (to, from) names every column of edge, so it always holds; distinct reports a row stated twice

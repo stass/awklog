@@ -1,0 +1,1 @@
+decl-distinct-check.dl:5:1: error: color: row stated twice, first at decl-distinct-check.dl:3:1 (distinct): color(red)
