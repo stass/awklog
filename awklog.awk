@@ -545,38 +545,43 @@ function lex_peek2(   kind2) {
 	return kind2
 }
 
+# The kind of the token after the group that closes once depth more closers
+# than openers have been read, the token's text left in pk_text.  The scan
+# stops at a token no group can hold, so an unclosed group never runs past
+# its statement; then, and on a lexical error, the answer is "".  The scan
+# may cross tokens the parser has not reached, so its caller sets lex_quiet:
+# the parser then reports its own first error, which may come earlier.
+function lex_skip_group(opener, closer, depth,   kind) {
+	for (;;) {
+		kind = lex_scan()
+		if (lex_bad)
+			return ""
+		if (kind == opener) {
+			depth++
+		} else if (kind == closer) {
+			if (--depth == 0) {
+				kind = lex_scan()
+				return lex_bad ? "" : kind
+			}
+		} else if (kind == "." || kind == "?" || kind == ":-" ||
+		    kind == "::" || kind == "EOF") {
+			return ""
+		}
+	}
+}
+
 # The kind of the token after the parenthesized group the lookahead stands
 # in, with its text in pk2_text: a literal that begins with a function's name
 # and "(" is a call when an operator or a comparator follows the closing
 # parenthesis, and an atom otherwise.  depth is how many parentheses are open
 # once the lookahead is counted: 0 when the lookahead is the name before the
-# group.  The scan stops at a token no group can hold, so an unclosed group
-# never runs past its statement.  It may cross tokens the parser has not
-# reached, so a lexical error there answers "" instead of stopping the run:
-# the parser then reports its own first error, which may come earlier.
+# group.
 function lex_after_group(depth,   kind2) {
 	lex_save()
 	lex_quiet = 1
 	lex_bad = 0
-	for (;;) {
-		kind2 = lex_scan()
-		if (lex_bad)
-			break
-		if (kind2 == "(") {
-			depth++
-		} else if (kind2 == ")") {
-			if (--depth == 0) {
-				kind2 = lex_scan()
-				break
-			}
-		} else if (kind2 == "." || kind2 == "?" || kind2 == ":-" ||
-		    kind2 == "::" || kind2 == "EOF") {
-			break
-		}
-	}
-	pk2_text = pk_text
-	if (lex_bad)
-		kind2 = pk2_text = ""
+	kind2 = lex_skip_group("(", ")", depth)
+	pk2_text = (kind2 == "") ? "" : pk_text
 	lex_quiet = 0
 	lex_restore()
 	return kind2
@@ -586,12 +591,11 @@ function lex_after_group(depth,   kind2) {
 # (var_first 0), or after the lookahead variable, "=" and a reducer's name
 # (var_first 1), comes "{", or a parenthesized group and then "{".  The
 # braces are what tell "M = min(X) { ... }", an aggregate, from
-# "M = min(A, B)", a call of the text function.  As in lex_after_group(), the
-# scan stops at the end of the statement, and a lexical error answers no.
+# "M = min(A, B)", a call of the text function.  A lexical error answers no.
 # When the braces follow, lb_after is the kind of the token after the "}",
 # and lb_text its text, which tell "N = count { ... }" from
 # "N = count { ... } + 1".
-function lex_braces_follow(var_first,   kind2, name, depth, found) {
+function lex_braces_follow(var_first,   kind2, name, found) {
 	lex_save()
 	lex_quiet = 1
 	lex_bad = 0
@@ -606,40 +610,14 @@ function lex_braces_follow(var_first,   kind2, name, depth, found) {
 	}
 	if (kind2 == "IDENT" && (name in REDUCER_ARGS) && !lex_bad) {
 		kind2 = lex_scan()
-		depth = (kind2 == "(") ? 1 : 0
-		while (depth > 0 && !lex_bad) {
-			kind2 = lex_scan()
-			if (kind2 == "(")
-				depth++
-			else if (kind2 == ")")
-				depth--
-			else if (kind2 == "." || kind2 == "?" || kind2 == ":-" ||
-			    kind2 == "::" || kind2 == "EOF")
-				break
-			if (depth == 0)
-				kind2 = lex_scan()
-		}
+		if (kind2 == "(")
+			kind2 = lex_skip_group("(", ")", 1)
 	} else {
 		kind2 = ""
 	}
 	found = kind2 == "{" && !lex_bad
-	lb_after = ""
-	depth = 1
-	while (found && depth > 0 && !lex_bad) {
-		lb_after = lex_scan()
-		if (lb_after == "{")
-			depth++
-		else if (lb_after == "}")
-			depth--
-		else if (lb_after == "." || lb_after == "?" ||
-		    lb_after == ":-" || lb_after == "::" || lb_after == "EOF")
-			break
-		if (depth == 0)
-			lb_after = lex_scan()
-	}
+	lb_after = found ? lex_skip_group("{", "}", 1) : ""
 	lb_text = pk_text
-	if (lex_bad)
-		lb_after = ""
 	lex_quiet = 0
 	lex_restore()
 	return found
