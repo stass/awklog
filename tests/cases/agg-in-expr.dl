@@ -1,0 +1,22 @@
+% An aggregate may stand inside an expression, on either side of a
+% comparison, and in a query.  It is computed as if assigned to a variable
+% of its own first.
+takes(ann, algebra).
+takes(ann, logic).
+takes(bob, logic).
+student(ann).
+student(bob).
+
+doubled(N) :- N = count { takes(_, _) } * 2.
+plus(N) :- N = 1 + count { takes(_, _) }.
+left(N) :- count { takes(_, _) } = N.
+share(S, P) :- student(S),
+	P = 100 * count { takes(S, _) } / count { takes(_, _) }.
+busy(S) :- student(S), count { takes(S, _) } > 1.
+
+doubled(N)?
+plus(N)?
+left(N)?
+share(S, P)?
+busy(S)?
+N = max(C) { takes(_, C) } , M = count { student(_) } + 0?

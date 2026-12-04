@@ -1,0 +1,4 @@
+% A query's first atom is a body atom, whose arguments are terms, though
+% the same text before ":-" would be a head that may hold expressions.
+level(1).
+level(L + 1), level(L)?

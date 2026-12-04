@@ -1,4 +1,0 @@
-% Nor on the left of a comparison.
-takes(ann, algebra).
-n(N) :- count { takes(_, _) } = N.
-n(N)?

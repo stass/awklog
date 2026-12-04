@@ -1,1 +1,1 @@
-syn-digit-after-dash.dl:1:10: syntax error: expected an integer after '-', found ')'
+syn-digit-after-dash.dl:2:18: syntax error: expected an integer after '-', found ')'

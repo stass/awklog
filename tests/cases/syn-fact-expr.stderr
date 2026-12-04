@@ -1,0 +1,1 @@
+syn-fact-expr.dl:4:3: syntax error: a fact's arguments are terms; a computed value needs a rule with a body

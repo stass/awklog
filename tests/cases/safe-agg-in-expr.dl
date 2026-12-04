@@ -1,0 +1,5 @@
+% An aggregate inside an expression is unsafe when what its braces share
+% is not bound, and the error names that variable, not the one the
+% aggregate's result is kept in.
+edge(a, b).
+reach(C) :- edge(a, _), C = count { edge(X, Y) } + Y.

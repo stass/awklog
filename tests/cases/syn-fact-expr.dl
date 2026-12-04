@@ -1,0 +1,5 @@
+% A fact states its row as written: an expression in it needs a rule with
+% a body, which computes it.
+p(1).
+p(1 + 2).
+p(X)?

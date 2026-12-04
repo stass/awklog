@@ -1,4 +1,0 @@
-% An aggregate stands only alone after "V =", never inside an expression.
-takes(ann, algebra).
-n(N) :- N = 1 + count { takes(_, _) }.
-n(N)?

@@ -1,0 +1,1 @@
+decl-head-expr-hidden.dl:7:1: error: the rule derives seen(blue, _), but blue is not a value of color (column c of seen/2)

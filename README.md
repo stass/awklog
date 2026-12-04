@@ -229,10 +229,18 @@ operand, so it stays usable as a symbol and as a predicate name.
 A `-` where a term or an operand begins, followed by an integer on the same
 line with only spaces and tabs between, is that integer's sign: `-42` and
 `- 42` are the same constant, and `X > -1` compares two plain terms. A line
-break or a comment between the two is a syntax error in a fact or an atom.
-After an operand, `-` subtracts, so `X-1` is `X - 1`. Expressions stand only
-in comparisons: facts, heads and the arguments of atoms hold plain terms
-(`an atom's arguments are terms`). A `_` cannot be an operand, and neither
+break or a comment between the two is a syntax error in a body atom or a
+fact, and elsewhere makes the `-` a unary minus.
+After an operand, `-` subtracts, so `X-1` is `X - 1`. Expressions stand in
+comparisons and in the arguments of a head, and a head's expression is
+computed as if assigned by an `=` at the end of the body: `next(L + 1) :-
+level(L).` is `next(N) :- level(L), N = L + 1.`. A head needs a body for
+that: a fact states its row as written, so its arguments are plain terms
+(`a fact's arguments are terms; a computed value needs a rule with a
+body`). The arguments of a body atom, a query's first atom included, hold
+plain terms too (`an atom's arguments are terms`), since an expression
+there could be computed only after every scan, too late to look the row
+up. A `_` cannot be an operand, and neither
 can a symbol or a string, which is an error where it is written (`symbol foo
 cannot be an operand of '+'`). An `=` with an unbound
 variable on one side assigns it (see Semantics below); every other
@@ -376,8 +384,12 @@ A reducer's name is a word of the language only before its braces:
 `count`, `sum` and `join` stay usable as predicates and symbols. `min` and
 `max` are also the two-argument text functions, and the braces tell them
 apart: `M = min(X) { p(X) }` is an aggregate, `M = min(A, B)` a call. An
-aggregate stands only alone after `V =` in a body: not inside an
-expression (`N = count { p(_) } + 1`), not in a head, and not inside
+aggregate may also stand inside an expression, on either side of a
+comparison, or in a head: each such aggregate is computed as if assigned
+to a variable of its own first, so `N = count { p(_) } + 1` is
+`C = count { p(_) }, N = C + 1`, and `total(sum(X) { p(X) }) :- q.`
+is `total(T) :- q, T = sum(X) { p(X) }.` That variable is
+never shown as a query's column. An aggregate may not stand inside
 another aggregate's braces. A wrong number of arguments
 (`join takes 2 arguments, not 1`) or braces holding no positive atom or
 more than one are syntax errors. The variables inside the braces must be
@@ -1247,12 +1259,17 @@ with the file and line number each came from. All the real work happens in
    told apart by a scan past the parenthesized group, which stops at the
    end of the statement or at a lexical error, left for the parser to
    report in its turn; only those literals pay for it. So is an aggregate,
-   by a scan past `V =`, the reducer's name and its arguments to the `{`;
-   only a literal that starts with a variable, or a reducer's name, pays
-   for that. A group's literals follow its aggregate in the body's
-   numbering, each marked with the aggregate whose braces hold it, and
-   every variable records whether it occurs inside braces, outside, or
-   both. An expression is
+   by a scan past `V =`, the reducer's name and its arguments to the `{`,
+   and on to the token after the `}`, which tells an aggregate alone from
+   one inside an expression; only a literal that starts with a variable,
+   or a reducer's name, pays for that. A group's literals follow its
+   aggregate in the body's numbering, each marked with the aggregate whose
+   braces hold it, and every variable records whether it occurs inside
+   braces, outside, or both. An aggregate inside an expression, and an
+   expression in a head, are rewritten there into what a user could
+   write: a variable the parser makes up (`_1`, a name no text can spell)
+   assigned by the aggregate or by an `=` at the end of the body, which
+   the planner then places like any other. An expression is
    parsed into a postfix program, in which a call is one step that pops its
    arguments, so evaluating it is a loop over a value stack. Rules, queries
    and constraints all become *rules*: a query is a rule whose head is its

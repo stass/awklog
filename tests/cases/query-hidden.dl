@@ -1,0 +1,10 @@
+% The variables that stand for a head expression or for an aggregate inside
+% an expression are made up by the parser and named nowhere: no query shows
+% them as columns.
+level(1).
+level(2).
+next(L + 1) :- level(L).
+
+next(N)?
+level(L), N = count { level(_) } + L?
+level(L), L < count { level(_) }?

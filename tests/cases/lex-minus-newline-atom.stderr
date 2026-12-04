@@ -1,1 +1,1 @@
-lex-minus-newline-atom.dl:3:3: syntax error: only spaces and tabs may separate '-' from its digits
+lex-minus-newline-atom.dl:4:17: syntax error: only spaces and tabs may separate '-' from its digits

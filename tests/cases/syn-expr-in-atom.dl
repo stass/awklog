@@ -1,4 +1,5 @@
-% Facts, heads and the arguments of atoms hold terms only.
+% The arguments of a body atom hold terms only: an expression there would be
+% computed only after every scan, so the atom could not look its row up.
 n(1).
 p(X) :- n(X + 1).
 p(X)?

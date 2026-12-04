@@ -1,0 +1,8 @@
+% A head expression has no name of its own, so a diagnostic that prints
+% the head as written shows it as _.
+#decl color(c: symbol).
+#decl seen(c: color, n: integer).
+color(red).
+l(1).
+seen(blue, L + 1) :- l(L).
+seen(C, N)?

@@ -1,4 +1,0 @@
-% A head's arguments are terms too: bind the call's result with = instead.
-word(abc).
-p(upper(W)) :- word(W).
-p(X)?

@@ -1,0 +1,5 @@
+% A failure in a head expression is reported where the expression is
+% written.
+level(0).
+inverse(L, 10 / L) :- level(L).
+inverse(L, X)?

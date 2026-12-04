@@ -1,0 +1,10 @@
+% A head argument may be a call of a function, with expressions as its
+% arguments.
+person(ann, "Ann").
+person(bob, "Robert").
+
+tag(P, upper(N), length(N) * 10) :- person(P, N).
+short(cat(N, "!"), min(length(N), 4)) :- person(_, N).
+
+tag(P, T, L)?
+short(S, L)?

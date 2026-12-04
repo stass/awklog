@@ -1,0 +1,16 @@
+% An aggregate may stand in a head, alone or inside an expression; the
+% braces then read the variables the body binds.
+takes(ann, algebra).
+takes(ann, logic).
+takes(bob, logic).
+student(ann).
+student(bob).
+student(cid).
+
+load(S, count { takes(S, _) }) :- student(S).
+ratio(S, count { takes(S, C), C != algebra } * 10 + 1) :- student(S).
+total(sum(N) { load(_, N) }) :- student(_).
+
+load(S, N)?
+ratio(S, R)?
+total(T)?

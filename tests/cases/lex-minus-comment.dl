@@ -1,4 +1,5 @@
 % A comment between a sign and its digits is refused too.
-n(- % minus
+n(1).
+p(X) :- n(X), n(- % minus
 42).
-n(X)?
+p(X)?

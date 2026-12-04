@@ -1,0 +1,1 @@
+safe-agg-in-expr.dl:5:29: error: unsafe rule: variable 'Y' in aggregate 'count' is not bound by a positive body literal or an assignment

@@ -585,7 +585,10 @@ function lex_after_group(depth,   kind2) {
 # braces are what tell "M = min(X) { ... }", an aggregate, from
 # "M = min(A, B)", a call of the text function.  As in lex_after_group(), the
 # scan stops at the end of the statement, and a lexical error answers no.
-function lex_braces_follow(var_first,   kind2, name, depth) {
+# When the braces follow, lb_after is the kind of the token after the "}",
+# and lb_text its text, which tell "N = count { ... }" from
+# "N = count { ... } + 1".
+function lex_braces_follow(var_first,   kind2, name, depth, found) {
 	lex_save()
 	lex_quiet = 1
 	lex_bad = 0
@@ -616,11 +619,27 @@ function lex_braces_follow(var_first,   kind2, name, depth) {
 	} else {
 		kind2 = ""
 	}
+	found = kind2 == "{" && !lex_bad
+	lb_after = ""
+	depth = 1
+	while (found && depth > 0 && !lex_bad) {
+		lb_after = lex_scan()
+		if (lb_after == "{")
+			depth++
+		else if (lb_after == "}")
+			depth--
+		else if (lb_after == "." || lb_after == "?" ||
+		    lb_after == ":-" || lb_after == "::" || lb_after == "EOF")
+			break
+		if (depth == 0)
+			lb_after = lex_scan()
+	}
+	lb_text = pk_text
 	if (lex_bad)
-		kind2 = ""
+		lb_after = ""
 	lex_quiet = 0
 	lex_restore()
-	return kind2 == "{"
+	return found
 }
 
 # The cursor and the lookahead slot, copied aside for a scan ahead.  There is
@@ -1185,8 +1204,16 @@ function parse_label(r) {
 # A statement that starts with a literal: a fact, a rule or a query, told
 # apart by what follows the first literal.  Returns 1 for a fact, which the
 # caller moves out of the rule's slot.
+#
+# A head's arguments may be expressions and folds (parse_head_term()), which
+# head_assign() moves into the body.  The folds take the positions after the
+# head's own, 2 to n, so then the body begins after them.  A fact holds terms
+# only: it states a row as written, and every check of a fact reads it so.
 function parse_headed(r,   k, n) {
+	parse_head = 1
+	head_expr_k = 0
 	n = parse_literal(r, 1)
+	parse_head = 0
 	k = lex_peek()
 	if (k == ":-") {
 		lex_next()
@@ -1194,16 +1221,26 @@ function parse_headed(r,   k, n) {
 			die(source_where(rule_line[r], rule_col[r]),
 				"syntax error: a rule head must be a positive atom")
 		rule_promote_head(r)
-		rule_body_n[r] = parse_body(r)
+		rule_body_n[r] = parse_body(r, n > 1 ? n : 0)
 		expect(".", "'.'")
+		head_assign(r, n)
 	} else if (k == ".") {
 		lex_next()
 		if (rule_lit_kind[r, 1] != 1)
 			die(source_where(rule_line[r], rule_col[r]),
 				"syntax error: a fact must be a positive atom")
+		if (head_expr_k > 0)
+			die(source_where(head_term_line[head_expr_k],
+				head_term_col[head_expr_k]),
+				"syntax error: a fact's arguments are terms; a " \
+				"computed value needs a rule with a body")
 		rule_promote_head(r)
 		return 1
 	} else if (k == "," || k == "?") {
+		if (head_expr_k > 0)
+			die(source_where(head_term_line[head_expr_k],
+				head_term_col[head_expr_k]),
+				"syntax error: an atom's arguments are terms")
 		while (lex_peek() == ",") {
 			lex_next()
 			n = parse_literal(r, n + 1)
@@ -1233,7 +1270,7 @@ function parse_headed(r,   k, n) {
 # body literals count as uses, as a query's do.
 function parse_constraint(r) {
 	lex_next()
-	rule_body_n[r] = parse_body(r)
+	rule_body_n[r] = parse_body(r, 0)
 	expect(".", "'.'")
 	rule_is_query[r] = 1
 	rule_is_constraint[r] = 1
@@ -1242,10 +1279,9 @@ function parse_constraint(r) {
 	constraint_rule[constraint_n] = r
 }
 
-# body := literal ("," literal)*   -- into positions 1.. of rule r; returns
-# the number of positions, the literals of groups included.
-function parse_body(r,   n) {
-	n = 0
+# body := literal ("," literal)*   -- into the positions after n of rule
+# r; returns the last position, the literals of groups included.
+function parse_body(r, n) {
 	for (;;) {
 		n = parse_literal(r, n + 1)
 		if (lex_peek() != ",")
@@ -1277,6 +1313,7 @@ function rule_new(ln, col,   r) {
 	rule_is_query[r] = 0
 	rule_is_constraint[r] = 0
 	rule_fallible_n[r] = 0
+	rule_hidden_n[r] = 0
 	rule_label[r] = ""
 	return r
 }
@@ -1288,6 +1325,47 @@ function rule_promote_head(r,   k, n) {
 	for (k = 1; k <= n; k++) {
 		rule_head_kind[r, k] = term_kind[r, 1, k]
 		rule_head_val[r, k] = term_val[r, 1, k]
+	}
+}
+
+# Each head argument that is not a term -- an expression, or a fold, which
+# its parse left as the fold's hidden result -- becomes a hidden variable,
+# assigned by an "=" at the end of the body: "n(L + 1) :- l(L)." runs as
+# "n(V) :- l(L), L + 1 = V.", which a user could write.  The expression
+# stands on the left so that a variable a safety error names is one the
+# user wrote.  When the head held a fold (n > 1), position 1, the head's
+# own, is free and takes the first "=".
+function head_assign(r, n,   k, j, s) {
+	for (k = 1; k <= rule_head_arity[r]; k++) {
+		if (rule_head_kind[r, k] != 5 && !(rule_head_kind[r, k] == 1 &&
+		    var_is_hidden(r, rule_head_val[r, k])))
+			continue
+		if (n > 1) {
+			j = 1
+			n = 1
+		} else {
+			j = ++rule_body_n[r]
+			statement_room(j)
+		}
+		s = var_hidden(r)
+		lit_scope[r, j] = 0
+		lit_head[r, j] = 1
+		rule_lit_kind[r, j] = 3
+		rule_lit_pred[r, j] = 0
+		rule_lit_op[r, j] = "="
+		rule_lit_arity[r, j] = 2
+		rule_lit_line[r, j] = head_term_line[k]
+		rule_lit_col[r, j] = head_term_col[k]
+		term_kind[r, j, 1] = rule_head_kind[r, k]
+		term_val[r, j, 1] = rule_head_val[r, k]
+		term_kind[r, j, 2] = 1
+		term_val[r, j, 2] = s
+		rule_head_kind[r, k] = 1
+		rule_head_val[r, k] = s
+		if (!operand_total(r, j, 1)) {
+			lit_fallible[r, j] = 1
+			rule_fallible_n[r]++
+		}
 	}
 }
 
@@ -1344,7 +1422,8 @@ function statement_where(r) {
 function rule_query_head(r,   s, n) {
 	n = 0
 	for (s = 1; s <= rule_var_n[r]; s++) {
-		if (rule_var_name[r, s] == "" || !((r, s) in slot_outer))
+		if (rule_var_name[r, s] == "" || !((r, s) in slot_outer) ||
+		    var_is_hidden(r, s))
 			continue
 		n++
 		rule_head_kind[r, n] = 1
@@ -1357,8 +1436,8 @@ function rule_query_head(r,   s, n) {
 #
 # Into position i of rule r, in the scope being parsed: 0 for the body
 # itself, or the aggregate whose braces hold the literal (parse_scope).
-# Returns the last position used, which is past i only for an aggregate,
-# whose group's literals follow it.
+# Returns the last position used, parse_free, which is past i when the
+# literal holds an aggregate, whose group's literals follow it.
 #
 # An IDENT in literal position starts an atom unless a comparison or an
 # arithmetic operator follows it, in which case it is a bare symbol operand
@@ -1368,14 +1447,14 @@ function rule_query_head(r,   s, n) {
 function parse_literal(r, i,   k) {
 	statement_room(i)
 	lit_scope[r, i] = parse_scope
+	parse_free = i
 	k = lex_peek()
-	if (k == "VAR" && lex_braces_follow(1))
+	if (k == "VAR" && lex_braces_follow(1) && !comparator_p(lb_after) &&
+	    !operator_p(lb_after, lb_text))
 		return parse_aggregate(r, i)
 	if (k == "ANON" && lex_braces_follow(1))
 		die(source_where(pk_ln, pk_col), "syntax error: an " \
 			"aggregate's result must be a named variable, not _")
-	if (k == "IDENT" && (pk_text in REDUCER_ARGS) && lex_braces_follow(0))
-		aggregate_misplaced(pk_ln, pk_col)
 	if (k == "not") {
 		lex_next()
 		expect("IDENT", "a predicate name")
@@ -1389,36 +1468,46 @@ function parse_literal(r, i,   k) {
 		rule_lit_kind[r, i] = 1
 		parse_atom(r, i, tok_text, tok_ln, tok_col)
 		atom_check_not_call(r, i)
-		return i
+		return parse_free
 	}
 	if (k == "IDENT" || k == "VAR" || k == "ANON" || k == "INT" ||
 	    k == "STR" || k == "-" || k == "(") {
 		parse_comparison(r, i)
-		return i
+		return parse_free
 	}
 	die(source_where(pk_ln, pk_col),
 		"syntax error: expected a literal, found " token_desc(pk_kind, pk_text))
 }
 
-# aggregate := variable "=" reducer [ "(" args ")" ] "{" group "}"
+# aggregate := variable "=" fold
+# fold := reducer [ "(" args ")" ] "{" group "}"
 #
 # Literal i holds the result variable as its one term and names aggregate
 # a, whose group's literals take positions i + 1 to agg_last[a] in scope a.
 # The reducer's variable is parsed in scope a too: it belongs to the group.
 # An aggregate is fallible, so it runs in the tail of its body (see
 # check_rule_safety()), after every binding it reads is complete.
-function parse_aggregate(r, i,   a, last) {
+function parse_aggregate(r, i,   s, ln, col) {
 	if (parse_scope != 0)
 		aggregate_misplaced(pk_ln, pk_col)
 	lex_next()
-	rule_lit_line[r, i] = tok_ln
-	rule_lit_col[r, i] = tok_col
+	ln = tok_ln
+	col = tok_col
+	s = var_slot(r, tok_text)
+	lex_next()
+	return parse_fold(r, i, s, ln, col)
+}
+
+# The fold the lookahead begins, into literal i with result slot s, written
+# at (ln, col); returns the last position of its group.
+function parse_fold(r, i, s, ln, col,   a, last) {
+	rule_lit_line[r, i] = ln
+	rule_lit_col[r, i] = col
 	rule_lit_kind[r, i] = 4
 	rule_lit_pred[r, i] = 0
 	rule_lit_arity[r, i] = 1
 	term_kind[r, i, 1] = 1
-	term_val[r, i, 1] = var_slot(r, tok_text)
-	lex_next()
+	term_val[r, i, 1] = s
 	lex_next()
 	a = ++agg_n
 	lit_agg[r, i] = a
@@ -1433,9 +1522,30 @@ function parse_aggregate(r, i,   a, last) {
 	agg_last[a] = last
 	lit_fallible[r, i] = 1
 	rule_fallible_n[r]++
-	if (comparator_p(lex_peek()) || operator_p(pk_kind, pk_text))
-		aggregate_misplaced(rule_lit_line[r, i], rule_lit_col[r, i])
 	return last
+}
+
+# A fold inside an expression, or alone in a head, is moved out to a literal
+# of its own after those parsed so far, which assigns a hidden variable that
+# the expression reads in its place: "N = count { p(X) } + 1" runs as
+# "H = count { p(X) }, N = H + 1".  The group's comparisons parse operands
+# of their own, so expression e and its nesting depth are kept from them.
+function parse_fold_operand(r, e,   s, ln, col, depth, j) {
+	if (parse_scope != 0)
+		aggregate_misplaced(pk_ln, pk_col)
+	ln = pk_ln
+	col = pk_col
+	s = var_hidden(r)
+	depth = expr_depth
+	if (expr_count < e)
+		expr_count = e
+	j = parse_free + 1
+	statement_room(j)
+	lit_scope[r, j] = 0
+	lit_fold[r, j] = 1
+	parse_free = parse_fold(r, j, s, ln, col)
+	expr_depth = depth
+	expr_emit(e, "v", s, ln, col)
 }
 
 # The reducer's arguments: none for count, "(X)" for sum, min and max, and
@@ -1497,19 +1607,18 @@ function parse_group(r, i, a,   j, atoms) {
 	return j
 }
 
-# A reducer with its braces anywhere but directly after "V =" in a body: in
-# an expression, alone as a literal, or inside another aggregate's braces.
+# A reducer with its braces inside another aggregate's braces.
 function aggregate_misplaced(ln, col) {
-	if (parse_scope != 0)
-		die(source_where(ln, col), "syntax error: an aggregate may " \
-			"not stand inside another one's braces")
-	die(source_where(ln, col), "syntax error: an aggregate stands " \
-		"only alone after 'V =', as in 'N = count { p(X) }'")
+	die(source_where(ln, col), "syntax error: an aggregate may " \
+		"not stand inside another one's braces")
 }
 
-# Whether the name in the lookahead begins an operand rather than an atom.
-# Only a function's name pays for the scan past its group, not every fact.
+# Whether the name in the lookahead begins an operand rather than an atom: a
+# fold, or a name a comparator or an operator follows.  Only a function's
+# name pays for the scan past its group, not every fact.
 function operand_follows(   k2) {
+	if ((pk_text in REDUCER_ARGS) && lex_braces_follow(0))
+		return 1
 	k2 = lex_peek2()
 	if (k2 == "(" && (pk_text in FUNCTION_ARITY))
 		k2 = lex_after_group(0)
@@ -1546,9 +1655,13 @@ function parse_atom(r, i, name, ln, col,   argc, k, mask) {
 		} else {
 			for (;;) {
 				argc++
-				parse_atom_term(r, i, name, ln, col)
-				term_kind[r, i, argc] = pt_kind
-				term_val[r, i, argc] = pt_val
+				if (i == 1 && parse_head) {
+					parse_head_term(r, argc)
+				} else {
+					parse_atom_term(r, i, name, ln, col)
+					term_kind[r, i, argc] = pt_kind
+					term_val[r, i, argc] = pt_val
+				}
 				if (lex_peek() != ",")
 					break
 				lex_next()
@@ -1571,6 +1684,19 @@ function parse_atom(r, i, name, ln, col,   argc, k, mask) {
 		mask = mask (term_wild(r, i, k) ? "0" : "1")
 	if (index(mask, "0"))
 		rule_lit_mask[r, i] = mask
+}
+
+# Argument k of the atom that may be a head, which may be any operand.  Where
+# the first one that is not a term stands is kept, for head_assign() and for
+# the error when the atom turns out to be a fact or to begin a query.
+function parse_head_term(r, k) {
+	lex_peek()
+	head_term_line[k] = pk_ln
+	head_term_col[k] = pk_col
+	parse_operand(r, 1, k)
+	if (head_expr_k == 0 && (term_kind[r, 1, k] == 5 ||
+	    (term_kind[r, 1, k] == 1 && var_is_hidden(r, term_val[r, 1, k]))))
+		head_expr_k = k
 }
 
 # One argument of an atom, which is a term: a parenthesis, an operator or a
@@ -1654,7 +1780,8 @@ function parse_operand(r, i, k,   e) {
 	expr_depth = 0
 	parse_sum(r, e)
 	if (expr_n[e] > 1) {
-		expr_count = e
+		if (expr_count < e)
+			expr_count = e
 		term_kind[r, i, k] = 5
 		term_val[r, i, k] = e
 		return
@@ -1744,8 +1871,10 @@ function parse_primary(r, e) {
 		return
 	}
 	if (pk_kind == "IDENT" && (pk_text in REDUCER_ARGS) &&
-	    lex_braces_follow(0))
-		aggregate_misplaced(pk_ln, pk_col)
+	    lex_braces_follow(0)) {
+		parse_fold_operand(r, e)
+		return
+	}
 	if (pk_kind == "IDENT" && lex_peek2() == "(") {
 		parse_call(r, e)
 		return
@@ -1959,6 +2088,17 @@ function var_slot(r, name,   s) {
 	else
 		slot_in_group[r, s, parse_scope] = 1
 	return s
+}
+
+# A variable the parser makes up for a value the text computes but names
+# nowhere: "_1", "_2" and so on, which no source text spells, since a name
+# that begins with "_" is a lone _ or a lexical error.
+function var_hidden(r) {
+	return var_slot(r, "_" (++rule_hidden_n[r]))
+}
+
+function var_is_hidden(r, s) {
+	return rule_var_name[r, s] ~ /^_./
 }
 
 function comparator_p(k) {
@@ -2827,7 +2967,7 @@ function check_program(   r) {
 # waits, since it is fallible.  All of this is over the literals outside
 # every pair of braces, which rule_main_n[r] counts; each group is checked
 # on its own first (check_group()).
-function check_rule_safety(r,   bound, pending, placed, np, i) {
+function check_rule_safety(r,   bound, pending, placed, np, i, pass) {
 	rule_main_n[r] = 0
 	for (i = 1; i <= rule_body_n[r]; i++) {
 		if (lit_scope[r, i] != 0)
@@ -2848,9 +2988,13 @@ function check_rule_safety(r,   bound, pending, placed, np, i) {
 		pending[++np] = i
 	}
 	safety_closure(r, bound, pending, np, placed)
-	for (i = 1; i <= np; i++)
-		if (!(pending[i] in placed))
-			unsafe_literal(r, pending[i], bound)
+	# An aggregate moved out of an expression is reported first: the
+	# expression reads its result by a name the text does not hold.
+	for (pass = 1; pass <= 2; pass++)
+		for (i = 1; i <= np; i++)
+			if (!(pending[i] in placed) &&
+			    ((r, pending[i]) in lit_fold) == (pass == 1))
+				unsafe_literal(r, pending[i], bound)
 	check_head_safety(r, bound)
 }
 
@@ -2948,7 +3092,9 @@ function lit_first_unbound(r, i, bound,   k, s, a) {
 }
 
 function unsafe_literal(r, i, bound,   what) {
-	if (rule_lit_kind[r, i] == 2)
+	if ((r, i) in lit_head)
+		what = "the head of " predicate_label(rule_head_pred[r])
+	else if (rule_lit_kind[r, i] == 2)
 		what = "'not " predicate_label(rule_lit_pred[r, i]) "'"
 	else if (rule_lit_kind[r, i] == 4)
 		what = "aggregate '" agg_fn[lit_agg[r, i]] "'"
@@ -3185,8 +3331,12 @@ function rule_noun(r) {
 	return rule_is_query[r] ? "query" : "rule"
 }
 
+# A hidden variable shows as _ too: it stands for text the user wrote
+# elsewhere, under a name they never wrote.
 function var_display(r, s) {
-	return rule_var_name[r, s] == "" ? "_" : rule_var_name[r, s]
+	if (rule_var_name[r, s] == "" || var_is_hidden(r, s))
+		return "_"
+	return rule_var_name[r, s]
 }
 
 # --------------------------------------------------------- static checks ---
