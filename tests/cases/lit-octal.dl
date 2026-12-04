@@ -1,0 +1,21 @@
+% An integer literal may be written in octal after the prefix 0o.  It is the
+% same integer however it is spelled, so p(0o17) and p(15) are one row, and
+% output writes it in decimal.  Leading zeros after the prefix do not
+% matter, a sign joins it as it joins decimal digits, and the largest
+% literal is 2^53 - 1.  A leading zero alone selects nothing: 017 is 17.
+p(0o17). p(15). p(0o0). p(0o000017).
+p(-0o17). p(- 0o17).
+p(0o377777777777777777).
+p(017).
+p(X)?
+% In a rule body, a head expression and a query.
+mode(0o755). mode(0o644). mode(0o600).
+writable(M) :- mode(M), M >= 0o600, M < 0o700.
+writable(M)?
+next(M, N) :- mode(M), M = 0o644, N = M + 0o1.
+next(M, N)?
+sticky(M + 0o1000) :- mode(M), M = 0o755.
+sticky(M)?
+same :- 0o17 = 15.
+same?
+mode(420)?

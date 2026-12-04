@@ -1,0 +1,6 @@
+% An interval bound may be an octal literal: 0..0o7777 holds every file mode
+% of twelve permission bits, 0o7777 is its last value, and 0o10000 is one
+% past it.  The diagnostic names the value in decimal.
+#decl mode(m: 0..0o7777).
+mode(0o7777).
+mode(0o10000).

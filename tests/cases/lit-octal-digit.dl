@@ -1,0 +1,3 @@
+% A prefixed literal takes the whole word after its prefix, and each byte
+% must be a digit of the base: 8 is not an octal digit, located at itself.
+p(0o178).

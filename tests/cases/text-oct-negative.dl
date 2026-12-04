@@ -1,0 +1,4 @@
+% oct takes a value from 0 to 2^53 - 1; -1 fails the evaluation.
+p(-1).
+q(O) :- p(V), O = oct(V, 1).
+q(O)?

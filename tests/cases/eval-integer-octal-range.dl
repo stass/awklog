@@ -1,0 +1,5 @@
+% A string of an octal literal past 2^53 - 1 is outside the range
+% arithmetic takes.
+p("0o400000000000000000").
+q(N) :- p(T), N = integer(T).
+q(N)?

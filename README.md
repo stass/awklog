@@ -199,7 +199,7 @@ no predicate, symbol or label called `not`.
 |---|---|---|
 | symbol | `parser`, `todo`, `foo_bar` | an identifier starting with a lowercase letter |
 | string | `"Rewrite parser"` | escapes `\\` `\"` `\n` `\t` `\r` and no others; a string may not span lines, nor hold a raw control byte other than tab and carriage return (see below) |
-| integer | `0`, `10`, `-42` | digits, with an optional `-` sign before them; see [Numbers](#numbers) |
+| integer | `0`, `10`, `-42`, `0o17` | decimal digits, or `0o` and octal digits, with an optional `-` sign before them; see [Numbers](#numbers) |
 
 **Control bytes.** A string literal may not hold a raw control byte: any of
 0x00 to 0x1f other than tab (0x09) and carriage return (0x0d), or DEL
@@ -260,6 +260,7 @@ integer itself, not on its text.
 | `index(A, B)` | the integer position of the first B's text in A's text, `0` if absent, `1` if B's text is empty |
 | `min(A, B)`, `max(A, B)` | the lesser or greater of two values by the order comparisons use (see Semantics); either may be of any type |
 | `hex(V, W)` | the string of V's lowercase hexadecimal digits, padded with zeros on the left to at least W digits; V an integer from 0 to 2⁵³ − 1, W from 1 to 16 |
+| `oct(V, W)` | the string of V's octal digits, padded with zeros on the left to at least W digits; V an integer from 0 to 2⁵³ − 1, W from 1 to 22 |
 | `band(A, B)`, `bor(A, B)`, `bxor(A, B)` | the integer whose bits are the AND, the OR or the exclusive OR of the bits of A and B; A and B integers from 0 to 2⁵³ − 1 |
 | `shl(A, N)`, `shr(A, N)` | the integer A shifted left or right by N bits, `A * 2^N` or `A / 2^N` rounded down; A an integer from 0 to 2⁵³ − 1, N from 0 to 53 |
 | `symbol(V)` | the symbol V spells: V a symbol, which is its own value, or a string the lexer would read as a symbol |
@@ -282,9 +283,9 @@ The third rule splits `"port=8080"` into the strings `"port"` and
 `8081`, the fifth spells `color(tan, 210, 180, 140)` as `"d2b48c"`, and
 the last reads the group's three permission bits out of a file mode: `4`
 from `file(notes, 420)`, mode 644 in octal.
-A result of `cat`, `upper`, `lower`, `substr` or `hex` is always a string,
-never the symbol or integer its text spells: `cat(1, 2)` is `"12"`, not
-`12`; `symbol` and `integer` convert it.
+A result of `cat`, `upper`, `lower`, `substr`, `hex` or `oct` is always a
+string, never the symbol or integer its text spells: `cat(1, 2)` is `"12"`,
+not `12`; `symbol` and `integer` convert it.
 
 `symbol` is how a string becomes a symbol, so that a name read as text, or
 cut out of one, joins relations keyed by symbols and equals symbol
@@ -318,15 +319,20 @@ is written (see [Semantics](#semantics)).
 
 `integer` is how a string becomes an integer that arithmetic can take. The
 string must spell an integer literal as the lexer reads one: decimal
-digits, leading zeros allowed, with a `-` directly before them or not; no
-`+`, no space, no fraction or exponent. The value must lie within
-±(2⁵³ − 1), the range of every integer (see [Numbers](#numbers)), and an
-integer argument is its own value. Any other value fails the run where
-the call is written: `value of integer is the string "12a", not the
-spelling of an integer`, `value of integer is the string
-"9007199254740992", outside the exact integer range`, `value of integer is
-the symbol port`. `is_integer` asks the same question and never fails, and
-guards `integer` wherever it is written, as `is_symbol` guards `symbol`.
+digits, or `0o` and octal digits, leading zeros allowed, with a `-`
+directly before them or not; no `+`, no space, no fraction or exponent, and
+no uppercase prefix. So `integer("0o755")` is `493` and
+`integer("-0o17")` is `-15`, and `is_integer("0o17")` is `1`. The value
+must lie within ±(2⁵³ − 1), the range of every integer (see
+[Numbers](#numbers)), and an integer argument is its own value. Any other
+value fails the run where the call is written: `value of integer is the
+string "12a", not the spelling of an integer`, `value of integer is the
+string "0o18", not the spelling of an integer`, `value of integer is the
+string "9007199254740992", outside the exact integer range`, `value of
+integer is the string "0o400000000000000000", outside the exact integer
+range`, `value of integer is the symbol port`. `is_integer` asks the same
+question and never fails, and guards `integer` wherever it is written, as
+`is_symbol` guards `symbol`.
 
 `length`, `substr` and `index` count **bytes, not characters**. In UTF-8,
 `"é"` is two bytes, so `length("café")` is `5`, `index("café", "é")` is `4`,
@@ -338,8 +344,11 @@ where the call is written, as an arithmetic failure does:
 `position of substr is the symbol first`. `hex`'s value must be an integer
 from 0 to 2⁵³ − 1 and its width one from 1 to 16, or the call fails the
 same way: `value of hex is -1, not from 0 to 9007199254740991`, `width of
-hex is 17, not from 1 to 16`. A value with more digits than the width keeps
-them all, so `hex(4096, 1)` is `"1000"`. `symbol` fails as described
+hex is 17, not from 1 to 16`. `oct` takes the same value and a width from
+1 to 22, and fails the same way: `value of oct is -1, not from 0 to
+9007199254740991`, `width of oct is 23, not from 1 to 22`. A value with more
+digits than the width keeps them all, so `hex(4096, 1)` is `"1000"` and
+`oct(493, 1)` is `"755"`. `symbol` fails as described
 above, and the bitwise functions as described below. Every other argument
 may be any value, so no other call fails, except one whose result would be
 longer than 65,536 bytes: `string longer than 65536 bytes`. Calls nest like
@@ -718,7 +727,8 @@ The guard rules under Semantics below give the exact order.
   (a symbol or a string from the data, say), on a result beyond that range,
   and on a zero divisor. A text function fails only as described
   under [The language](#the-language): `substr` on a position or length
-  that is no such integer, `hex` on a value or width outside its range,
+  that is no such integer, `hex` or `oct` on a value or width outside its
+  range,
   `symbol` on a value that spells no symbol, `integer` on one that spells
   no integer within that range, `band`, `bor`, `bxor`, `shl` and `shr` on
   an operand or a count outside its range, `shl` on a result beyond that
@@ -808,9 +818,22 @@ A step of arithmetic whose result would leave the range fails (`integer
 overflow: 9007199254740991 + 1`). The bound is one less than 2⁵³ because
 the exact sum 2⁵³ + 1 rounds to 2⁵³, so only a result strictly inside 2⁵³
 is known to be exact. A leading zero is not significant, so `007` and `7`
-are one value. `/` and `mod` are computed with `int()`, which truncates, and
-never with an awk's `%`; a computed zero is always `0`, never `-0`, and so
-is the literal `-0`.
+are one value; it selects no base, so `017` is 17. `/` and `mod` are
+computed with `int()`, which truncates, and never with an awk's `%`; a
+computed zero is always `0`, never `-0`, and so is the literal `-0`.
+
+An integer literal may also be written in octal, after the prefix `0o`:
+`0o755` is 493, in a fact, a rule, a query, `-q` or a `#decl` interval
+(`mode: 0..0o7777`). It is the same integer however it is spelled, so
+`p(0o17)` and `p(15)` are one fact, and output writes it in decimal; `hex`
+and `oct` spell a value in another base. The prefix is lowercase only, a
+sign joins it as it joins decimal digits (`-0o17` is -15), and the range
+error quotes the literal as written: `integer 0o400000000000000000 is
+outside the exact range ...`. A prefixed literal runs to the end of its
+word, and every byte after the prefix must be an octal digit, so a stray
+byte is reported where it stands: `'8' is not an octal digit`, and
+`expected an octal digit after '0o'` for the prefix alone. So `0o17mod 2`
+is an error where `15mod 2` is legal; a space before `mod` avoids it.
 
 Larger numbers, such as 64-bit identifiers, hashes and timestamps in
 nanoseconds, are written as strings or symbols. Equality on those is exact,
@@ -1186,9 +1209,9 @@ carry a long text, and `length` reads it whole; `symbol` refuses one longer
 than a name, since no program could spell its symbol (`value of symbol is a
 string longer than 65536 bytes`), and `is_symbol` gives it `0`. `integer`
 does not quote back a string that long either: `value of integer is a
-string longer than 65536 bytes`, or, when it is all digits, `value of
-integer is a string of digits longer than 65536 bytes, outside the exact
-integer range`.
+string longer than 65536 bytes`, or, when it spells an integer literal
+past the range, `value of integer is a string of digits longer than 65536
+bytes, outside the exact integer range`.
 
 Every table that grows with the data is charged one **cell** per entry:
 stored tuples, the distinct keys of an index a negation or a domain
@@ -1319,6 +1342,10 @@ with the file and line number each came from. All the real work happens in
    integer id and lives in flat arrays (`rule_lit_pred[r, i]`,
    `term_val[r, i, k]`, …), since POSIX awk has no nested arrays. Each variable
    becomes a small numbered slot, so evaluation never looks up a name.
+   A literal with a base prefix is converted digit by digit by the engine
+   and never by the awk, whose string-to-number conversion reads `"0x1f"`
+   as 31 under some awks and as 0 under others; decimal digits, which every
+   awk converts alike, keep its conversion.
 2. **Load facts** into the tuple store (below), once each declaration is
    attached to the predicate of its name and arity. A fact that does not
    fit its declaration is reported and not stored, and loading goes on;

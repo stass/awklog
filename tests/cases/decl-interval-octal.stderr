@@ -1,0 +1,1 @@
+decl-interval-octal.dl:6:1: error: mode(4096): 4096 is outside 0..4095 (column m)

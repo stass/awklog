@@ -1,0 +1,4 @@
+% Since a prefixed literal runs to the end of its word, a word directly
+% after it is read as digits too: "0o17mod 2" fails, where "15mod 2" is
+% legal.  A space before mod avoids it.
+p(X) :- X = 0o17mod 2.

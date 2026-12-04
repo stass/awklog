@@ -1,0 +1,2 @@
+% The prefix alone is no literal; the error is at the prefix.
+p(0o).

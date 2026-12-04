@@ -1,0 +1,3 @@
+% oct takes a value and a width.
+q(O) :- O = oct(493).
+q(O)?

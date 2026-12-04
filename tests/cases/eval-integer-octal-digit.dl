@@ -1,0 +1,5 @@
+% A string with a byte that is no digit of its prefix's base spells no
+% integer.
+p("0o18").
+q(N) :- p(T), N = integer(T).
+q(N)?

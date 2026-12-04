@@ -1,0 +1,4 @@
+% The width of oct is from 1 to 22; 23 fails the evaluation.
+p(23).
+q(O) :- p(W), O = oct(493, W).
+q(O)?

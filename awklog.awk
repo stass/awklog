@@ -212,6 +212,7 @@ function init(   code, n, x, y) {
 	FUNCTION_ARITY["min"] = 2
 	FUNCTION_ARITY["max"] = 2
 	FUNCTION_ARITY["hex"] = 2
+	FUNCTION_ARITY["oct"] = 2
 	FUNCTION_ARITY["symbol"] = 1
 	FUNCTION_ARITY["is_symbol"] = 1
 	FUNCTION_ARITY["integer"] = 1
@@ -225,9 +226,19 @@ function init(   code, n, x, y) {
 	# with the tests that cannot fail (see operand_total()).
 	TOTAL_CALL["is_symbol"] = 1
 	TOTAL_CALL["is_integer"] = 1
-	# The widest field hex pads to: the 16 digits of a 64-bit word, which
-	# covers the 14 that INT_EXACT_MAX takes; cat builds a wider one.
+	# The widest field hex and oct pad to: the digits of a 64-bit word,
+	# 16 and 22, which cover the 14 and 18 that INT_EXACT_MAX takes; cat
+	# builds a wider one.
 	HEX_WIDTH_MAX = 16
+	OCT_WIDTH_MAX = 22
+	# An integer literal may name its base with a lowercase prefix.
+	# RADIX_BASE maps the prefix to the base, RADIX_NAME the base to the
+	# word a diagnostic calls its digits, and a digit's value is its
+	# position in RADIX_DIGITS less one, so the same string spells hex and
+	# oct results.
+	RADIX_BASE["0o"] = 8
+	RADIX_NAME[8] = "an octal"
+	RADIX_DIGITS = "0123456789abcdef"
 	# A shift moves bits by up to the 53 an exact integer has, so shr can
 	# clear all of them.  POW2[n] is 2^n, built by doubling so that no
 	# awk's ^ is involved; POW2[53] is one past INT_EXACT_MAX and is only
@@ -730,9 +741,13 @@ function lex_scan(   line, c, span, two) {
 		return pk_kind = lex_word_kind(pk_text)
 	}
 
-	# An integer is digits only.  A "-" is a token of its own, which the
-	# parser takes for a sign or for subtraction by where it stands.
+	# An integer is decimal digits, or a base prefix and digits of that
+	# base.  A "-" is a token of its own, which the parser takes for a
+	# sign or for subtraction by where it stands.
 	if (index(DIGITS, c) > 0) {
+		two = substr(line, lex_col, 2)
+		if (two in RADIX_BASE)
+			return lex_radix(line, two)
 		span = lex_span(line, lex_col, DIGITS)
 		pk_text = substr(line, lex_col, span)
 		lex_col += span
@@ -754,6 +769,29 @@ function lex_scan(   line, c, span, two) {
 	if (c == "!")
 		lex_error(lex_i, lex_col, "expected '!='")
 	lex_error(lex_i, lex_col, "unexpected character '" c "'")
+}
+
+# A literal with a base prefix runs to the end of its word, and every byte
+# after the prefix must be a digit of the base.  Stopping at the first byte
+# that is not would make "0o8" the tokens "0o" and "8", whose parse error
+# points at neither; taking the word reports the byte that is wrong.  The
+# text stays as written, so a diagnostic quotes the literal as the program
+# spells it.  Under lex_quiet the token is still consumed and returned.
+function lex_radix(line, prefix,   span, base) {
+	span = 2 + lex_span(line, lex_col + 2, WORDCH)
+	pk_text = substr(line, lex_col, span)
+	if (radix_value(pk_text) < 0) {
+		base = RADIX_BASE[prefix]
+		if (radix_at > span)
+			lex_error(lex_i, lex_col, "expected " RADIX_NAME[base] \
+				" digit after '" prefix "'")
+		else
+			lex_error(lex_i, lex_col + radix_at - 1, "'" \
+				substr(pk_text, radix_at, 1) "' is not " \
+				RADIX_NAME[base] " digit")
+	}
+	lex_col += span
+	return pk_kind = "INT"
 }
 
 # A directive is "#" directly followed by a name, scanned as one token so that
@@ -791,21 +829,17 @@ function lex_word_kind(w,   kind) {
 	return kind
 }
 
-# The token kind of the string w, or "" when no token is spelled that way.
-# The lexer, symbol() and integer() all ask it, so one rule says which strings
-# spell a symbol, the IDENTs, and which the digits of an integer, the INTs.
+# The token kind of the name w, or "" when no name is spelled that way.  The
+# lexer and symbol() both ask it, so one rule says which strings spell a
+# symbol, the IDENTs.  The lexer scans a word that starts with a digit
+# itself, and integer() reads one through spelled_value().
 function word_kind(w,   c) {
 	# Tested apart because the awks disagree on index(s, "").
 	if (w == "")
 		return ""
-	# The lexer passes a whole WORDCH run; symbol() and integer() may pass
-	# any bytes.
+	# The lexer passes a whole WORDCH run; symbol() may pass any bytes.
 	if (lex_span(w, 1, WORDCH) != byte_count(w))
 		return ""
-	# The lexer scans a run that starts with a digit itself, and stops it
-	# at the first byte that is not one.
-	if (lex_span(w, 1, DIGITS) == byte_count(w))
-		return "INT"
 	if (w == "not")
 		return "not"
 	if (w == "_")
@@ -816,6 +850,62 @@ function word_kind(w,   c) {
 	if (index(LOWER, c) > 0)
 		return "IDENT"
 	return ""
+}
+
+# The value of w, a base prefix of RADIX_BASE and digits of that base: -1 when
+# no digit follows the prefix or a byte is no digit of the base, with the
+# byte's position in radix_at (one past the prefix when it is alone); 2^53,
+# which int_exact() refuses, when the value passes the exact range; else the
+# value.  A bad byte wins over the range, so a long run with a stray letter at
+# its end is no spelling at all.  The digits are converted here and never by
+# the awk, which reads "0x1f" + 0 as 31 or as 0 depending on the awk.  Each
+# step is tested before it is taken: while x <= top, x * base + d stays below
+# 2^53 and is exact, and once x > top the value is 2^53 or more whatever
+# follows, so no value is rounded before it is judged.
+function radix_value(w,   base, top, n, k, d, x) {
+	base = RADIX_BASE[substr(w, 1, 2)]
+	top = int(INT_EXACT_MAX / base)
+	n = byte_count(w)
+	if (n < 3) {
+		radix_at = 3
+		return -1
+	}
+	x = 0
+	for (k = 3; k <= n; k++) {
+		d = index(RADIX_DIGITS, substr(w, k, 1)) - 1
+		if (d < 0 || d >= base) {
+			radix_at = k
+			return -1
+		}
+		if (x > top)
+			x = INT_EXACT_MAX + 1
+		else
+			x = x * base + d
+	}
+	return x
+}
+
+# The magnitude of an integer token the lexer has read.  Decimal digits keep
+# the awk's own conversion, which every awk does alike and which a digit loop
+# would make markedly slower on a file of integer facts.
+function literal_value(t,   prefix) {
+	prefix = substr(t, 1, 2)
+	if (prefix in RADIX_BASE)
+		return radix_value(t)
+	return t + 0
+}
+
+# The magnitude the string t spells for integer(): an integer literal as the
+# lexer reads it, with a "-" directly before it or not, valued as
+# literal_value() values it; -1 when t spells none.
+function spelled_value(t,   prefix) {
+	if (substr(t, 1, 1) == "-")
+		t = substr(t, 2)
+	prefix = substr(t, 1, 2)
+	if (!(prefix in RADIX_BASE) &&
+	    (t == "" || lex_span(t, 1, DIGITS) != byte_count(t)))
+		return -1
+	return literal_value(t)
 }
 
 # String literals do not span lines; the escapes are \\ \" \n \t \r and no
@@ -2019,7 +2109,7 @@ function parse_term(r,   ln, col) {
 
 # The term the current token spells, with sign ("" or "-") before an
 # integer, written at (ln, col).
-function term_from_token(r, sign, ln, col,   k) {
+function term_from_token(r, sign, ln, col,   k, x) {
 	k = tok_kind
 	pt_ln = ln
 	pt_col = col
@@ -2040,29 +2130,36 @@ function term_from_token(r, sign, ln, col,   k) {
 		# two literals could become one value, and arithmetic could not
 		# take the one stored.  Refusing it here keeps every integer in
 		# the store exact.  2^53, one past the bound, is itself a double,
-		# so any literal above the bound rounds to at least 2^53 and the
-		# test on the rounded value is exact.
-		if (!int_exact(tok_text + 0))
+		# so any decimal literal above the bound rounds to at least 2^53
+		# and the test on the rounded value is exact; radix_value()
+		# answers 2^53 for a prefixed one past it.
+		x = literal_value(tok_text)
+		if (!int_exact(x))
 			die(source_where(ln, col), "error: integer " \
 				literal_shown(sign, tok_text) " is outside the exact " \
 				"range " number_text(-INT_EXACT_MAX) ".." \
 				number_text(INT_EXACT_MAX) \
 				"; write it as a string")
 		pt_kind = 4
-		pt_val = value_encode("n", sign tok_text)
+		pt_val = value_encode("n", sign == "-" ? -x : x)
 	} else {
 		die(source_where(tok_ln, tok_col),
 			"syntax error: expected a term, found " token_desc(tok_kind, tok_text))
 	}
 }
 
-# How a diagnostic quotes an integer literal, sign ("" or "-") and digits.  A
-# run of digits is not capped as a word is, so one longer than any text is
-# described rather than repeated.
-function literal_shown(sign, digits) {
-	if (byte_count(digits) > TEXT_LIMIT)
-		return "of " byte_count(digits) " digits"
-	return sign digits
+# How a diagnostic quotes an integer literal, sign ("" or "-") and its text,
+# digits with or without a base prefix.  A run of digits is not capped as a
+# word is, so one longer than any text is described by the count of its
+# digits, the prefix left out, rather than repeated.
+function literal_shown(sign, text,   n, prefix) {
+	n = byte_count(text)
+	if (n <= TEXT_LIMIT)
+		return sign text
+	prefix = substr(text, 1, 2)
+	if (prefix in RADIX_BASE)
+		n -= 2
+	return "of " n " digits"
 }
 
 # Each variable becomes a small integer slot, numbered in order of first
@@ -4604,7 +4701,9 @@ function call_apply(e, j, op, stack, base, argc,   a, b) {
 	if (op == "index")
 		return text_index(a, b)
 	if (op == "hex")
-		return text_hex(e, j, a, b)
+		return text_radix(e, j, op, 16, HEX_WIDTH_MAX, a, b)
+	if (op == "oct")
+		return text_radix(e, j, op, 8, OCT_WIDTH_MAX, a, b)
 	if (op == "symbol")
 		return text_symbol(e, j, a)
 	if (op == "is_symbol")
@@ -4717,25 +4816,29 @@ function spells_symbol(v,   tag, t) {
 }
 
 # The integer v holds or spells: an integer, which is its own value, or a
-# string the lexer would read as an integer literal, an optional "-" joined
-# to decimal digits.  Only a string is checked against the range arithmetic
-# takes; every stored integer already lies within it.
-function text_integer(e, j, v,   tag) {
-	if (spells_integer(v))
-		return value_encode("n", value_text(v))
+# string the lexer would read as an integer literal, with a "-" directly
+# before it or not (see spelled_value()).  Only a string is checked against
+# the range arithmetic takes; every stored integer already lies within it.
+function text_integer(e, j, v,   tag, t, x) {
 	tag = substr(v, 1, 1)
+	if (tag == "n")
+		return v
 	if (tag == "s")
 		fail(e, j, "value of integer is the " value_noun(v))
-	if (digits_signed(value_text(v))) {
+	t = value_text(v)
+	x = spelled_value(t)
+	if (x >= 0 && x <= INT_EXACT_MAX)
+		return value_encode("n", substr(t, 1, 1) == "-" ? -x : x)
+	if (x > INT_EXACT_MAX) {
 		# Digits over the text limit are not quoted back, so one bad value
 		# cannot make a diagnostic line that long.
-		if (tag == "q" && byte_count(value_text(v)) > TEXT_LIMIT)
+		if (byte_count(t) > TEXT_LIMIT)
 			fail(e, j, "value of integer is a string of digits longer " \
 				"than " TEXT_LIMIT " bytes, outside the exact integer range")
 		fail(e, j, "value of integer is the " value_noun(v) \
 			", outside the exact integer range")
 	}
-	if (byte_count(value_text(v)) > TEXT_LIMIT)
+	if (byte_count(t) > TEXT_LIMIT)
 		fail(e, j, "value of integer is a string longer than " \
 			TEXT_LIMIT " bytes")
 	fail(e, j, "value of integer is the " value_noun(v) \
@@ -4744,22 +4847,14 @@ function text_integer(e, j, v,   tag) {
 
 # 1 when integer() accepts v, an integer or a string that spells one, else 0,
 # so that a rule can test a computed text before it converts it.
-function spells_integer(v,   tag, t) {
+function spells_integer(v,   tag, x) {
 	tag = substr(v, 1, 1)
 	if (tag == "n")
 		return 1
 	if (tag != "q")
 		return 0
-	t = value_text(v)
-	return digits_signed(t) && int_exact(t + 0)
-}
-
-# 1 when t is an integer literal as the program would spell it: digits, with
-# a "-" directly before them or not.
-function digits_signed(t) {
-	if (substr(t, 1, 1) == "-")
-		t = substr(t, 2)
-	return word_kind(t) == "INT"
+	x = spelled_value(value_text(v))
+	return x >= 0 && x <= INT_EXACT_MAX
 }
 
 # The first position of t's text in v's text: 1 for an empty t, 0 if absent.
@@ -4770,19 +4865,21 @@ function text_index(v, t,   needle) {
 	return value_encode("n", index(value_text(v), needle))
 }
 
-# The lowercase hexadecimal digits of v, padded with zeros on the left to at
-# least width_v digits.  The digits come from repeated division rather than
-# printf("%x"), which POSIX defines only on the C int range: below 2^53, a
-# division by 16 and int() of the quotient are exact, so every awk spells
-# them alike.
-function text_hex(e, j, v, width_v,   x, width, digits, d) {
-	x = ranged_operand(e, j, v, "value of hex", 0, INT_EXACT_MAX)
-	width = ranged_operand(e, j, width_v, "width of hex", 1, HEX_WIDTH_MAX)
+# The lowercase digits of v in base, padded with zeros on the left to at
+# least width_v digits: hex with base 16, oct with base 8, name the call's.
+# The digits come from repeated division rather than printf("%x") or
+# printf("%o"), which POSIX defines only on the C int range: below 2^53, a
+# division by a power of two and int() of the quotient are exact, so every
+# awk spells them alike.
+function text_radix(e, j, name, base, width_max, v, width_v,   x, width,
+    digits, d) {
+	x = ranged_operand(e, j, v, "value of " name, 0, INT_EXACT_MAX)
+	width = ranged_operand(e, j, width_v, "width of " name, 1, width_max)
 	digits = ""
 	do {
-		d = x - 16 * int(x / 16)
-		digits = substr("0123456789abcdef", d + 1, 1) digits
-		x = int(x / 16)
+		d = x - base * int(x / base)
+		digits = substr(RADIX_DIGITS, d + 1, 1) digits
+		x = int(x / base)
 	} while (x > 0)
 	while (byte_count(digits) < width)
 		digits = "0" digits

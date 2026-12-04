@@ -1,0 +1,1 @@
+lit-octal-long.dl:2:3: error: integer of 65537 digits is outside the exact range -9007199254740991..9007199254740991; write it as a string

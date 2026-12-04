@@ -1,0 +1,16 @@
+% oct spells a non-negative integer in octal, padded with zeros on the left
+% to at least its width, as a string; a value with more digits than the width
+% keeps them all.  The largest value it takes is 2^53 - 1, whose 18 digits
+% every awk spells alike, and the widest field is 22.
+v(0).
+v(7).
+v(8).
+v(511).
+v(4095).
+v(9007199254740991).
+o(V, A, B, C) :- v(V), A = oct(V, 1), B = oct(V, 4), C = oct(V, 22).
+o(V, A, B, C)?
+% The result is a string, so it equals a string literal only.
+s(V) :- v(V), oct(V, 3) = "777".
+s(V)?
+s(511)?

@@ -1,0 +1,14 @@
+% integer() reads the spellings the lexer reads, so a string of an octal
+% literal converts, with a "-" directly before it or not, and is_integer()
+% agrees.  A "-" apart from the spelling, an uppercase prefix, a byte that is
+% no octal digit, the prefix alone and a value past the exact range spell no
+% integer.
+text("0o17"). text("-0o17"). text("0o377777777777777777").
+text("0o18"). text("0o"). text("- 0o17"). text("0O17").
+text("0o400000000000000000").
+ok(T, B) :- text(T), B = is_integer(T).
+ok(T, B)?
+num(T, N) :- text(T), is_integer(T) = 1, N = integer(T).
+num(T, N)?
+same(T) :- num(T, N), N = 15.
+same(T)?
