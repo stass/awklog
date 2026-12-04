@@ -16,7 +16,7 @@ link(b, c, 2).
 
 sink(X) :- node(X), not edge(X, _).
 source(X) :- node(X), not edge(_, X).
-% The same projection again, and a negation written before its binder.
+% The same index again, and a negation written before its binder.
 late_sink(X) :- not edge(X, _), node(X), X != a.
 no_red(X) :- node(X), not label(X, red, _).
 no_self(X) :- node(X), not link(X, X, _).
@@ -37,6 +37,6 @@ isolated(X)?
 not_absent(X) :- node(X), not absent(X, _).
 not_absent(X)?
 
-% A constraint negates through a projection too; d is the only node with
+% A constraint negates through an index too; d is the only node with
 % no edge, so this one holds no row.
 :- node(X), not edge(X, _), not edge(_, X), X != d.

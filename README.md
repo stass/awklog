@@ -72,7 +72,7 @@ usage: awklog [-EITWcnsv] [-D mode] [-F format] [-L cells] [-q query]
   -E          write every declared relation instead of query rows
   -F format   output format: text (default), csv or tsv
   -h          print this message and exit
-  -I          build no join indexes: every literal scans its whole relation
+  -I          join without indexes: every positive literal scans its relation
   -L cells    stop past this many stored cells (default 2097152; 0: none)
   -n          suppress query output
   -q query    run a query after loading the program; repeatable
@@ -143,7 +143,8 @@ more slowly; it exists as the reference the test suite checks the fast engine
 against.
 
 `-I` turns the join indexes off (see Design), so that every literal scans its
-whole relation. The output is byte for byte the same, query rows in the same
+whole relation; a negation with a `_` and a domain check still look values
+up in an index. The output is byte for byte the same, query rows in the same
 order; only the work differs, which `-v` shows. Like `-D naive`, it is there
 as a reference for the tests and for timing.
 
@@ -1086,13 +1087,13 @@ values met again costs one lookup.
 A domain check reads every row of its declared relation once, at the
 check point, and looks each domain-typed value up in the domain: one
 lookup of the row for a domain of one column, else one in the domain's
-projection onto its first column, built at the first lookup and kept for
-the rest of the run at one cell per distinct value. So the checks cost
+index on its first column, built at the first lookup unless a join built
+it already, and charged one cell per distinct value. So the checks cost
 about one scan of each relation with a domain-typed column and at most one
-projection per domain. A `lone` clause scans its relation once and keeps
+index per domain. A `lone` clause scans its relation once and keeps
 one cell per distinct key; a `some` clause scans its column's domain once
-and looks each value up in the relation's projection onto the column,
-built and kept like a domain's. The checks due at a check point first only
+and looks each value up in the relation's index on the column, built and
+charged like a domain's. The checks due at a check point first only
 count, reading the rows in storage order, and charge these tables to `-L`
 as they go; only a check that finds a violation then reads its rows again,
 sorted, to report them in the `-s` order, and of a `one` clause only the
@@ -1139,7 +1140,8 @@ integer is a string of digits longer than 65536 bytes, outside the exact
 integer range`.
 
 Every table that grows with the data is charged one **cell** per entry:
-stored tuples, negation projections, the results of aggregates and the
+stored tuples, the distinct keys of an index a negation or a domain
+looks values up in, the results of aggregates and the
 values a `join` aggregate holds while it sorts them, the rows a query or
 constraint has seen and the rows it keeps for sorting, and the lines held
 for standard output, the export's included.
@@ -1157,9 +1159,9 @@ what stops it.
 Evaluating a stratum, the error is located at the stratum's first rule and
 names its number, which the program text fixes, so both engines report the
 same crossing; afterwards it is located at the constraint or query. A rule
-builds the projection of each negation with a `_` before its join, and is
+looks up the index of each negation with a `_` before its join, and is
 charged for it even when the join never reaches that negation, so that the
-cells a run takes are the same under both engines. Loading facts is charged
+cells a run takes are the same under both engines and under `-I`. Loading facts is charged
 too, under `-c` as well, since the limit guards memory and the facts take
 it; a crossing there is located at the fact and says only that the limit
 was crossed:
@@ -1177,9 +1179,10 @@ default has taken about 1 to 2.5 GB under most programs, and up to about
 5 GB for wide tuples under gawk. The program text itself is not counted;
 a program of stated facts takes about 1.3 KB (mawk) to 3 KB (gawk) per
 three-column fact in all, its text and its charged cell included.
-Join indexes are not charged either: which ones a run builds depends on its
-plans, which differ between the engines, and each holds about one entry per
-row of its relation.
+Join indexes are not charged either, beyond the one cell per distinct key
+of an index a negation or a domain looks values up in: which ones a run
+builds depends on its plans, which differ between the engines, and each
+holds about one entry per row of its relation.
 
 A join that stores nothing grows no table, so the **step limit**, `-S`, counts
 the candidate tuples joins and aggregates examine, and the comparisons sorts
@@ -1345,8 +1348,8 @@ same under either evaluator and is not charged against `-L` or `-S` beyond
 the row itself. A check at a check point reads complete relations only, so
 it sees the same rows under either evaluator, and what it charges does not
 depend on the evaluator either. A domain check looks values up in the
-domain's projection onto its first column, which is built and charged like
-a negation's, once, and then shared with any negation that needs it.
+domain's index on its first column, which is built and charged like a
+negation's, once, and then shared with any negation or join that needs it.
 
 **Joins.** A rule body is evaluated by a recursive nested loop over one
 shared set of variable bindings. Each level scans the relation for its
@@ -1354,13 +1357,14 @@ literal, binds what it can, recurses into the next literal, then undoes its
 own bindings. Nothing is materialised between literals, and the recursion is
 only as deep as the body is long. A negation is a single key lookup, because
 safety guarantees all its arguments but `_` are bound. With a `_`, the key is
-the values at the other positions, looked up in the relation's projection
-onto those positions: its rows reduced to them, as a set, built by one scan
-before the first rule, query or constraint holding such a negation runs, and
-kept for the run, which is sound because a negated relation is complete.
-Building them before the join, rather than when it first reaches the
-negation, makes the projections, and the cells they take, the same under
-both engines. `-v` counts the projections built.
+the values at the other positions, looked up in the relation's index on
+those positions, the one a join with those positions bound reads (below).
+It is built, unless a join built it already, and charged one cell per
+distinct key, before the first rule, query or constraint holding such a
+negation runs; a negated relation is complete by then, so the charge is the
+same whoever built the index. Charging before the join, rather than when it
+first reaches the negation, makes the cells the same under both engines.
+These indexes are built under `-I` too, which only makes joins scan.
 A comparison is a test on the current bindings. A positive literal with
 nothing bound scans its whole relation. One with every argument bound, by
 variables or constants, is a single key lookup in the tuple store. One with

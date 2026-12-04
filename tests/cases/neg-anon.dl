@@ -13,5 +13,5 @@ no_s(X) :- q(X), not s(_, _).
 no_r(X)?
 no_s(X)?
 
-% A query reads the projection too.
+% A query reads the index too.
 q(X), not s(_, _)?

@@ -256,7 +256,6 @@ function init(   code) {
 	stat_derived_facts = 0
 	stat_rule_runs = 0
 	stat_tuple_scans = 0
-	stat_projections = 0
 	stat_indexes = 0
 	stat_iterations = 0
 	stat_folds = 0
@@ -1014,10 +1013,10 @@ function tuple_add(p, n, argv, r,   key, t, k, j) {
 
 # ---------------------------------------------------------------- limits ---
 #
-# The tables that grow with the data are charged here: the tuple store,
-# negation projections, the results of aggregates and the values a join
-# aggregate holds to sort, the rows a query or constraint has seen and keeps,
-# and the lines held for standard output.
+# The tables that grow with the data are charged here: the tuple store, the
+# keys of the indexes negations and domains look values up in, the results of
+# aggregates and the values a join aggregate holds to sort, the rows a query
+# or constraint has seen and keeps, and the lines held for standard output.
 # Nothing is refunded when a table is cleared, so the counts only rise and a
 # limit is crossed at one point.
 #
@@ -1025,10 +1024,12 @@ function tuple_add(p, n, argv, r,   key, t, k, j) {
 # lines nor the comparisons of its sort (charge_off), so that it adds
 # nothing to what a run uses.
 #
-# Join indexes and deltas are not charged.  Each of their entries is the id
-# of a stored, charged row, and which indexes a run builds depends on its
-# plans, which differ between the engines and under -I; charging them would
-# make a run's cells depend on how it was evaluated.  An index holds about
+# Deltas, and the rows an index lists, are not charged.  Each such entry is
+# the id of a stored, charged row, and which indexes a run builds depends on
+# its plans, which differ between the engines and under -I; charging them
+# would make a run's cells depend on how it was evaluated.  Only an index a
+# negation or domain looks values up in is charged, by its keys
+# (lookup_index()), and that index every engine builds.  An index holds about
 # one entry per row of its relation, and the indexes a relation gets come
 # from the program text, so what goes uncharged is a bounded multiple of
 # what is charged.
@@ -2685,7 +2686,7 @@ function decl_key_text(d, j, row,   text, sep, k) {
 # declaration d holds there, or without per, whether d has no row.
 # Reporting names each missing value once, in order: sorted, a value
 # repeated over several rows of the domain comes in one run.  The lookups
-# go through d's projection onto the column, built and charged once.
+# go through d's index on the column, built and charged once.
 function decl_some(d, j, report,   p, k, e, n, i, v, previous, argv,
     missing) {
 	p = decl_pred[d]
@@ -2709,7 +2710,7 @@ function decl_some(d, j, report,   p, k, e, n, i, v, previous, argv,
 		previous = v
 		argv[k] = v
 		if (p != 0 &&
-		    projection_has(p, decl_mul_mask[d, j], argv))
+		    index_has(p, decl_mul_mask[d, j], argv))
 			continue
 		missing++
 		if (report)
@@ -2740,13 +2741,13 @@ function decl_member(d, k, v) {
 
 # Whether the first column of declaration e's relation holds v; the
 # relation of a declaration no statement names is empty.  The lookup is a
-# negation's: in the relation's projection onto that column.
+# negation's: in the relation's index on that column.
 function decl_domain_has(e, v,   p, argv) {
 	p = decl_pred[e]
 	if (p == 0)
 		return 0
 	argv[1] = v
-	return projection_has(p, projection_mask(pred_arity[p], 1), argv)
+	return index_has(p, projection_mask(pred_arity[p], 1), argv)
 }
 
 # Constant i of static_constant() is a value of its domain.  Outside it, a
@@ -3788,28 +3789,23 @@ function eval_rule(r, d,   n) {
 	stat_rule_runs++
 	step_rule = r
 	delta_lit = d
-	negation_projections(r)
+	negation_indexes(r)
 	n = plan_rule(r, d)
 	join(r, n, 1)
 }
 
-# Builds the projection of every negation of rule r with a _, which
-# eval_negation() would otherwise build when the join first reaches it.
+# Readies the index of every negation of rule r with a _, which
+# eval_negation() would otherwise ready when the join first reaches it.
 # Which negations a join reaches depends on its plan, which differs between
 # the engines, but every rule of a stratum runs at least once under both, and
-# a query or constraint once under either, so the projections, and the cells
-# they take, are the same.  That holds only if each is built whether or not
-# the join can reach it, so it is built and charged up front even when an
-# earlier literal leaves the join with nothing to bind.
-function negation_projections(r,   i, p, mask) {
-	for (i = 1; i <= rule_body_n[r]; i++) {
-		if (!((r, i) in rule_lit_mask))
-			continue
-		p = rule_lit_pred[r, i]
-		mask = rule_lit_mask[r, i]
-		if (!((p, mask) in proj_built))
-			projection_build(p, mask)
-	}
+# a query or constraint once under either, so the cells the indexes are
+# charged are the same.  That holds only if each is readied whether or not
+# the join can reach it, so it is readied up front even when an earlier
+# literal leaves the join with nothing to bind.
+function negation_indexes(r,   i) {
+	for (i = 1; i <= rule_body_n[r]; i++)
+		if ((r, i) in rule_lit_mask)
+			lookup_index(rule_lit_pred[r, i], rule_lit_mask[r, i])
 }
 
 # Body order is chosen per rule invocation rather than once at parse time, so
@@ -4040,7 +4036,7 @@ function unbind(pos,   j) {
 # Every argument but a _ is bound -- the safety check guarantees it -- so a
 # negation never scans a relation per binding.  Without a _ it is one lookup
 # of the candidate row; with one, a lookup of the bound positions' values in
-# the projection of the relation onto those positions.  A _ has no value, so
+# the relation's index on those positions.  A _ has no value, so
 # argv stays without an entry at its position.
 function eval_negation(r, i,   p, n, k, mask, argv) {
 	p = rule_lit_pred[r, i]
@@ -4054,18 +4050,37 @@ function eval_negation(r, i,   p, n, k, mask, argv) {
 	for (k = 1; k <= n; k++)
 		if (substr(mask, k, 1) == "1")
 			argv[k] = lit_value(r, i, k)
-	return !projection_has(p, mask, argv)
+	return !index_has(p, mask, argv)
 }
 
 # Whether complete relation p has a row whose values at the positions mask
 # marks are those of argv: one lookup of the row when mask marks every
-# position, else one in the projection, built at the first lookup.
-function projection_has(p, mask, argv) {
+# position, else one of the bucket in p's index on mask.
+function index_has(p, mask, argv) {
 	if (index(mask, "0") == 0)
 		return tuple_key(p, pred_arity[p], argv) in tuple_exists
-	if (!((p, mask) in proj_built))
-		projection_build(p, mask)
-	return (p, mask, projection_key(p, mask, argv)) in proj
+	lookup_index(p, mask)
+	return (p SUBSEP mask SUBSEP projection_key(p, mask, argv)) in index_bucket
+}
+
+# Builds p's index on mask for a negation or a domain to look values up in,
+# under -I too, and charges it one cell per bucket: those it holds at the
+# first lookup, and any opened later as they open (index_add()).  The
+# relation is complete by its first such lookup -- a negated relation before
+# anything that negates it runs, a domain at its check point -- so the charge
+# is the same whichever engine runs and whether or not a join built the index
+# earlier.
+# Join indexes are not charged otherwise: which ones a run builds depends on
+# its plans.
+function lookup_index(p, mask) {
+	if (index(mask, "0") == 0)
+		return
+	if (!((p, mask) in index_built))
+		index_build(p, mask)
+	if ((p, mask) in index_charged)
+		return
+	index_charged[p, mask] = 1
+	charge(index_keys[p, mask], index_key_bytes[p, mask])
 }
 
 # The mask of n positions that marks position k alone.
@@ -4074,24 +4089,6 @@ function projection_mask(n, k,   mask, i) {
 	for (i = 1; i <= n; i++)
 		mask = mask (i == k ? "1" : "0")
 	return mask
-}
-
-# The projection of p onto the positions mask marks: the set of its rows
-# reduced to those positions.  A negated relation is complete before anything
-# that negates it runs -- a rule of a higher stratum, or a query or
-# constraint after the last -- so a projection, built before a join that may
-# need it (negation_projections()), stays exact for the rest of the run.  A
-# domain is complete at its check point too, where its membership lookups
-# build one.
-function projection_build(p, mask,   j, t, k, row) {
-	proj_built[p, mask] = 1
-	stat_projections++
-	for (j = 1; j <= pred_tuple_count[p]; j++) {
-		t = pred_tuple[p, j]
-		for (k = 1; k <= pred_arity[p]; k++)
-			row[k] = tuple_arg[t, k]
-		grow(proj, p SUBSEP mask SUBSEP projection_key(p, mask, row), 1)
-	}
 }
 
 # The values of argv at the positions of p that mask marks, in position
@@ -4110,16 +4107,16 @@ function projection_key(p, mask, argv,   key, sep, k) {
 	return key
 }
 
-# A join index lists, for one relation and one set of positions (a mask, as
-# for a projection), the rows holding each combination of values at those
+# A join index lists, for one relation and one set of positions (a mask),
+# the rows holding each combination of values at those
 # positions: a bucket per combination, its rows in the order the relation
 # stores them.  A bucket is therefore exactly the rows a scan of the relation
 # would match on those positions, in the scan's order, and join() reads its
 # length once before the loop as it reads a relation's size, so a lookup
 # binds, derives and fails exactly as the scan would; only the rows it skips
-# differ.  Unlike a projection, an index serves relations still being
-# derived, so tuple_add() appends each new row to every index of its
-# relation.
+# differ.  An index serves relations still being derived, so tuple_add()
+# appends each new row to every index of its relation.  A negation with a _
+# and a domain look values up in the same indexes (lookup_index()).
 #
 # Memory: per relation and mask an index holds about one entry per row, plus
 # a key and a length per bucket.  The masks come from the program text, not
@@ -4199,6 +4196,12 @@ function index_add(p, mask, t,   k, row, key, b) {
 		b = bucket_total
 		index_bucket[key] = b
 		bucket_n[b] = 0
+		index_keys[p, mask]++
+		index_key_bytes[p, mask] += byte_count(key)
+		# A lookup index charges its keys at its first lookup; one
+		# that comes later is charged as it opens.
+		if ((p, mask) in index_charged)
+			charge(1, byte_count(key))
 	}
 	bucket_n[b]++
 	bucket_t[b, bucket_n[b]] = t
@@ -4969,7 +4972,7 @@ function query_find(r, keep,   n) {
 	# finished, and delta_lit is left pointing at whatever body position
 	# the last rule run designated.
 	delta_lit = 0
-	negation_projections(r)
+	negation_indexes(r)
 	n = plan_rule(r, 0)
 	join(r, n, 1)
 	# Cleared on the way out too: a ground query leaves the flag set, and
@@ -5380,8 +5383,6 @@ function print_stats(   p) {
 			used_text(bytes_used, BYTE_LIMIT, "byte(s) of strings") \
 			", " used_text(steps_used, STEP_LIMIT, "step(s)"))
 	}
-	if (stat_projections > 0)
-		note(stat_projections " projection(s) built")
 	if (stat_indexes > 0)
 		note(stat_indexes " index(es) built")
 	if (stat_folds > 0)

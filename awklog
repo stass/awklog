@@ -21,7 +21,7 @@ usage: $prog [-EITWcnsv] [-D mode] [-F format] [-L cells] [-q query]
   -E          write every declared relation instead of query rows
   -F format   output format: text (default), csv or tsv
   -h          print this message and exit
-  -I          build no join indexes: every literal scans its whole relation
+  -I          join without indexes: every positive literal scans its relation
   -L cells    stop past this many stored cells (default 2097152; 0: none)
   -n          suppress query output
   -q query    run a query after loading the program; repeatable
