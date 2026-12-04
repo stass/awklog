@@ -394,12 +394,14 @@ size(C, N) :- course(C), N = count { takes(_, C) }.
 credits(P, S) :- student(P), S = sum(K) { grade(P, _, K), K > 0 }.
 roster(C, L) :- course(C), L = join(P, ", ") { takes(P, C) }.
 best(C, M) :- course(C), M = max(G) { grade(_, C, G) }.
+access(U, M) :- user(U), M = bor(F) { holds(U, R), flag(R, F) }.
 ```
 
 | reducer | result | over no rows |
 |---|---|---|
 | `count` | the integer number of rows | `0` |
 | `sum(X)` | the integer sum of `X` | `0` |
+| `bor(X)` | the integer OR of the bits of every `X`; each an integer from 0 to 2⁵³ − 1 | `0` |
 | `min(X)`, `max(X)` | the least or greatest `X`, by the order comparisons use | no value: the binding is dropped |
 | `join(X, "sep")` | the string of the texts of `X`, separated by `sep`, in the order comparisons use | `""` |
 
@@ -409,7 +411,7 @@ match its value. Every other variable inside the braces is local to the
 group, so it is not a column of a query and does not bind anything outside.
 Above, `C` is shared and `P`, `K` and `G` are local. The group of each
 `course` value is folded once, and a course with no rows still gets a row:
-`0` from `count` and `sum`, `""` from `join`. `X` must be a named variable
+`0` from `count`, `sum` and `bor`, `""` from `join`. `X` must be a named variable
 local to the group and bound by an atom of it.
 
 The group is joined as a rule body is, and each of its **solutions** is one
@@ -420,13 +422,16 @@ comparisons over shared variables has one solution or none.
 
 A fold counts the **solutions, not the distinct values** of `X`: two
 students with equal grades both count, both add to `sum`, and both appear
-in `join`, and so do two courses with equal credits above. `join` orders its values by the total order comparisons use (see
+in `join`, and so do two courses with equal credits above. Under `bor` a
+repeated value changes nothing, since the OR of a value with itself is that
+value: `access` above holds the union of the flags of a user's roles,
+however many of them grant one flag. `join` orders its values by the total order comparisons use (see
 Semantics), so its text does not depend on the order the rows were stored
 in; equal values are repeated.
 
 A reducer's name is a word of the language only before its braces:
-`count`, `sum` and `join` stay usable as predicates and symbols. `min` and
-`max` are also the two-argument text functions, and the braces tell them
+`count`, `sum` and `join` stay usable as predicates and symbols. `min`,
+`max` and `bor` are also two-argument functions, and the braces tell them
 apart: `M = min(X) { p(X) }` is an aggregate, `M = min(A, B)` a call. An
 aggregate may also stand inside an expression, on either side of a
 comparison, or in a head: each such aggregate is computed as if assigned
@@ -560,7 +565,7 @@ evaluation. This holds for any value a head stores: an
 arithmetic result is an integer, a text function's result has the type the
 table above gives it, so `cat`'s is a string even when it spells a symbol
 or a number and `symbol`'s is a symbol, and an aggregate's result is an integer
-from `count` and `sum`, a string from `join`, and the folded value from
+from `count`, `sum` and `bor`, a string from `join`, and the folded value from
 `min` and `max`. The message names the row and the column:
 
 ```text
@@ -743,12 +748,14 @@ The guard rules under Semantics below give the exact order.
   range, and `cat`, `upper`, `lower`
   or `substr` on a result longer than 65,536 bytes. An aggregate fails when `sum` meets a value that is no such
   integer or reaches a total beyond that range (its partial sums may pass
-  it, in whatever order the rows come), and when `join` would build a
+  it, in whatever order the rows come), when `bor` meets a value that is
+  no integer from 0 to 2⁵³ − 1 (`operand of bor is -1, not from 0 to
+  9007199254740991`), and when `join` would build a
   string longer than 65,536 bytes; it is reported at the aggregate's
   variable. Whether an aggregate fails does not depend on
-  the evaluator, but when several of its values are bad, `sum` names the
-  first it meets in the order the rows are stored, so which one it names
-  may. The first failure stops the run,
+  the evaluator, but when several of its values are bad, `sum` or `bor`
+  names the first it meets in the order the rows are stored, so which one
+  it names may. The first failure stops the run,
   reported at the operator or call that failed (see
   [Diagnostics](#diagnostics-and-exit-status)). A comparison without an
   operator or a call never fails, and neither does one whose only call is
@@ -1509,16 +1516,18 @@ first runs, and its plan sits in the join's plan past the body's positions,
 so the fold's bindings and the body's never meet. The relations it reads are
 complete, so the result depends on them and the shared values alone: it is kept, under the aggregate and those
 values, for the rest of the run, and `-v` counts the folds and the lookups
-that found a kept result. `count` and `sum` do not depend on the order of
-the rows: `sum` adds each value in three limbs of 26 bits, carrying after
-each row, so no partial sum rounds and only the total is checked against the
-exact range. `min`, `max` and `join` take the order comparisons use, and
+that found a kept result. `count`, `sum` and `bor` do not depend on the
+order of the rows: `sum` adds each value in three limbs of 26 bits, carrying
+after each row, so no partial sum rounds and only the total is checked
+against the exact range, and `bor` because OR is commutative and
+associative and the OR of two values below 2⁵³ is below 2⁵³, so its result
+needs no final check. `min`, `max` and `join` take the order comparisons use, and
 `join` sorts its values with the merge sort of `-s` before it joins them.
 So an aggregate gives the same result, and fails or not, under both
 evaluators, with or without `-I`, and under every awk. The run stops at the first
 failure it meets, and which one that is depends on the order an evaluator
 reaches the bindings in, so two evaluators may report different ones; for
-the same reason, when several values in one `sum` are bad, which one it
+the same reason, when several values in one `sum` or `bor` are bad, which one it
 names depends on the order the evaluator stored the rows in.
 
 **Semi-naive evaluation.** Within a stratum, every rule first runs once over

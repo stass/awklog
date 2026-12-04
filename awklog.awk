@@ -272,10 +272,11 @@ function init(   code, n, x, y) {
 	case_probed = 0
 	# The reducers of an aggregate, with their number of arguments.  A
 	# reducer's name is a word of the language only before its braces, so
-	# each stays usable as a symbol and a predicate name, and min and max
-	# as the text functions above (see lex_braces_follow()).
+	# each stays usable as a symbol and a predicate name, and min, max and
+	# bor as the functions above (see lex_braces_follow()).
 	REDUCER_ARGS["count"] = 0
 	REDUCER_ARGS["sum"] = 1
+	REDUCER_ARGS["bor"] = 1
 	REDUCER_ARGS["min"] = 1
 	REDUCER_ARGS["max"] = 1
 	REDUCER_ARGS["join"] = 2
@@ -1672,9 +1673,9 @@ function parse_fold_operand(r, e,   s, ln, col, depth, j) {
 	expr_emit(e, "v", s, ln, col)
 }
 
-# The reducer's arguments: none for count, "(X)" for sum, min and max, and
-# "(X, separator)" for join.  They are read as terms and counted first, so
-# that a wrong number of them is reported as such, whatever they are.
+# The reducer's arguments: none for count, "(X)" for sum, bor, min and max,
+# and "(X, separator)" for join.  They are read as terms and counted first,
+# so that a wrong number of them is reported as such, whatever they are.
 function parse_reducer_args(r, a, ln, col,   argc, kind, val, aln, acol) {
 	agg_var[a] = 0
 	agg_sep[a] = ""
@@ -4916,14 +4917,24 @@ function text_radix(e, j, name, base, width_max, v, width_v,   x, width,
 # ends of the range, since a too-small and a too-large value need the same
 # fix.  A string is refused even when it spells an integer, which integer()
 # converts.
-function ranged_operand(e, j, v, what, low, high,   x) {
+function ranged_operand(e, j, v, what, low, high,   msg) {
+	msg = range_fault(v, what, low, high)
+	if (msg != "")
+		fail(e, j, msg)
+	return substr(v, 3) + 0
+}
+
+# What is wrong with encoded value v in its role (what), when it is no
+# integer from low to high, or "" when it is one.  A call and a fold report
+# a failure at different places, so each passes this to its own.
+function range_fault(v, what, low, high,   x) {
 	if (substr(v, 1, 1) != "n")
-		fail(e, j, what " is the " value_noun(v))
+		return what " is the " value_noun(v)
 	x = substr(v, 3) + 0
 	if (x < low || x > high)
-		fail(e, j, what " is " number_text(x) ", not from " \
-			number_text(low) " to " number_text(high))
-	return x
+		return what " is " number_text(x) ", not from " \
+			number_text(low) " to " number_text(high)
+	return ""
 }
 
 # --------------------------------------------------------- bit operations ---
@@ -5018,8 +5029,10 @@ function bits_shift(e, j, op, x_v, n_v,   x, n, r) {
 # solutions that give one value count twice in count and sum, and appear
 # twice in join.  The results do not depend on the order the tuples are
 # stored in, which the engines differ on: count and sum are order-free (see
-# agg_sum_add()), min and max take the order comparisons use, and join sorts
-# its values by that order before it joins them.
+# agg_sum_add()), and so is bor, since OR is commutative and associative and
+# never leaves the range of its operands; min and max take the order
+# comparisons use, and join sorts its values by that order before it joins
+# them.
 
 # Literal i, aggregate a, for the current binding: assigns its result or
 # tests it against the bound one.  min or max over no tuple has no value,
@@ -5066,6 +5079,7 @@ function agg_fold(r, i, a,   n, k) {
 	stat_folds++
 	agg_count = 0
 	agg_low = agg_mid = agg_high = 0
+	agg_bits = 0
 	agg_best = ""
 	agg_bytes = 0
 	if (!(a in agg_plan_n)) {
@@ -5084,11 +5098,16 @@ function agg_fold(r, i, a,   n, k) {
 
 # Adds value v, the reducer's variable for the solution just reached, to the
 # fold of aggregate a; count has no variable and reads only the count.
-function agg_add(r, i, a, v,   fn) {
+function agg_add(r, i, a, v,   fn, msg) {
 	agg_count++
 	fn = agg_fn[a]
 	if (fn == "sum") {
 		agg_sum_add(r, i, v)
+	} else if (fn == "bor") {
+		msg = range_fault(v, "operand of bor", 0, INT_EXACT_MAX)
+		if (msg != "")
+			agg_fail(r, i, msg)
+		agg_bits = bits_or(agg_bits, substr(v, 3) + 0)
 	} else if (fn == "join") {
 		agg_bytes += byte_count(value_text(v))
 		if (agg_count > 1)
@@ -5158,6 +5177,8 @@ function agg_result(r, i, a,   fn, total, k, text) {
 		return value_encode("n", agg_count)
 	if (fn == "min" || fn == "max")
 		return agg_best
+	if (fn == "bor")
+		return value_encode("n", agg_bits)
 	if (fn == "sum") {
 		total = agg_mid * SUM_LIMB + agg_low
 		total += agg_high * SUM_LIMB * SUM_LIMB
@@ -5180,10 +5201,11 @@ function agg_result(r, i, a,   fn, total, k, text) {
 
 # A fold that fails stops the run at its aggregate, literal i.  Whether it
 # fails depends on the group's tuples alone, not on their order or the
-# engine: a sum on its operands and its total, and a join on its length,
-# which only grows.  But a sum stops at the first bad operand it meets, in
-# the order the tuples are stored, which the engines differ on, so when
-# several are bad, which one is named may depend on the engine.
+# engine: a sum on its operands and its total, a bor on its operands, and a
+# join on its length, which only grows.  But a sum or a bor stops at the
+# first bad operand it meets, in the order the tuples are stored, which the
+# engines differ on, so when several are bad, which one is named may depend
+# on the engine.
 function agg_fail(r, i, msg) {
 	die(source_where(rule_lit_line[r, i], rule_lit_col[r, i]),
 		"error: " msg)

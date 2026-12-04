@@ -1,0 +1,4 @@
+% Without braces after it, bor is the function, which takes two arguments.
+p(1).
+n(M) :- p(X), M = bor(X).
+n(M)?

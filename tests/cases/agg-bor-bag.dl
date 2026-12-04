@@ -1,0 +1,8 @@
+% A fold is a bag over the solutions, but the OR of a value with itself is
+% that value: two roles worth the flag 4 give 4 under bor, where sum adds 4
+% twice.
+holds(ann, auditor). holds(ann, reviewer).
+flag(auditor, 4). flag(reviewer, 4).
+perm(P, M, S) :- holds(P, _), M = bor(F) { holds(P, R), flag(R, F) },
+	S = sum(F) { holds(P, R), flag(R, F) }.
+perm(P, M, S)?

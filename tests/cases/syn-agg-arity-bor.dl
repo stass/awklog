@@ -1,0 +1,5 @@
+% With braces after it, bor is the aggregate, which takes one argument, not
+% the function, which takes two.
+p(1, 2).
+n(M) :- M = bor(A, B) { p(A, B) }.
+n(M)?

@@ -1,0 +1,23 @@
+% bor folds the OR of its values: a user's permissions are the union of the
+% flags of the roles it holds.  ann's three roles give 7, bob's one gives 16,
+% cid's two roles share the flag 8 and give 8, dan's widest flag absorbs his
+% other, and eve, with no role, gets 0.  The groups' flags are disjoint, so
+% bits left over from one fold would show in the next.  The grants are
+% derived, so the engines store them in different orders.
+user(ann). user(bob). user(cid). user(dan). user(eve).
+flag(reader, 1). flag(writer, 2). flag(deleter, 4).
+flag(auditor, 8). flag(reviewer, 8). flag(owner, 16).
+flag(root, 9007199254740991).
+holds(ann, reader). holds(ann, writer). holds(ann, deleter).
+holds(bob, owner).
+holds(cid, auditor). holds(cid, reviewer).
+holds(dan, root). holds(dan, reader).
+grant(U, R, F) :- holds(U, R), flag(R, F).
+perm(U, M) :- user(U), M = bor(F) { grant(U, _, F) }.
+% In a head, and inside an expression: every flag granted to anyone but
+% dan, and who may write.
+mask(bor(F) { grant(U, _, F), U != dan }) :- user(_).
+writer(U) :- user(U), band(bor(F) { grant(U, _, F) }, 2) = 2.
+perm(U, M)?
+mask(M)?
+writer(U)?

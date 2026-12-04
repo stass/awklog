@@ -1,0 +1,5 @@
+% bor takes integers from 0 to 2^53 - 1, as the function does, so a
+% negative one stops the run rather than being read as two's complement.
+flag(reader, 1). flag(guest, -1).
+all(M) :- M = bor(F) { flag(_, F) }.
+all(M)?

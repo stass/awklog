@@ -44,7 +44,8 @@
 #	  a lower level, as a negation reads, its atom mixing variables bound
 #	  outside the braces with locals, sometimes with a filter; sum stands
 #	  mostly in numeric programs, since a symbol in its group fails the
-#	  run, and the result is bound for what follows;
+#	  run, and bor now and then only there, since a negative value in its
+#	  group fails the run, and the result is bound for what follows;
 #	- programs that fail at run time on purpose: a divisor drawn from
 #	  data that holds 0, an operand bound to a symbol or a string, and
 #	  now and then a factor of 2^52, which overflows; a bit operation on
@@ -449,8 +450,10 @@ function aggregate_literal(lv,   p, k, j, t, args, nloc, loc, f, red, filt,
 	t = nloc > 0 ? loc[1 + rnd(nloc)] : ""
 	if (f == 0)
 		red = "count"
+	else if (f == 1 && numeric)
+		red = (rnd(4) == 0 ? "bor(" : "sum(") t ")"
 	else if (f == 1)
-		red = (numeric || rnd(4) == 0 ? "sum(" : "min(") t ")"
+		red = (rnd(4) == 0 ? "sum(" : "min(") t ")"
 	else if (f == 2)
 		red = "max(" t ")"
 	else if (f == 3)

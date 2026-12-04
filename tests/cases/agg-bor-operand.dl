@@ -1,0 +1,5 @@
+% bor takes integers only; a symbol in the group stops the run, reported at
+% the aggregate's variable.
+flag(reader, 1). flag(guest, none).
+all(M) :- M = bor(F) { flag(_, F) }.
+all(M)?

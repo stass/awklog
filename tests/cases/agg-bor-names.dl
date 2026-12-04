@@ -1,0 +1,9 @@
+% bor is a word only before its braces: it stays usable as a predicate and
+% a symbol, and as the two-argument function, and the braces tell the fold
+% from the call, even in one expression.
+bor(bor, 1). bor(x, 2). bor(y, 4).
+a(X) :- bor(X, _).
+b(N) :- N = bor(3, 5).
+c(N) :- N = bor(F) { bor(_, F) }.
+d(N) :- N = bor(F) { bor(_, F) } + bor(1, 8).
+a(X)? b(N)? c(N)? d(N)?
