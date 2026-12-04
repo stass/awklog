@@ -1,0 +1,7 @@
+% A comma left out between two string arguments joins them, so the fact
+% has one argument fewer: here it states note/1, not the declared note/2.
+% Without -T an undeclared relation is accepted.
+#decl note(id: string, text: string).
+note("key", "A key event").
+note("mouse" "A mouse event").
+note(X)?

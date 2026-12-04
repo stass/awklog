@@ -1,0 +1,5 @@
+% Each part of a joined string refuses a raw control byte, and the error
+% is located at the byte, in the third part, which holds it.
+note(mouse, "A mouse event "
+  "carries "
+  "a [1mcount").

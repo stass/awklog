@@ -7,7 +7,9 @@
 # Each case in tests/cases is a set of files sharing one basename:
 #
 #	NAME.dl		the program (may contain embedded queries)
-#	NAME.args	extra CLI arguments, one line	(default: none)
+#	NAME.args	extra CLI arguments, one line	(default: none);
+#			a file it names is relative to the repository
+#			root, where make runs the harness
 #	NAME.direct	present to run awk -f awklog.awk instead of the
 #			wrapper; NAME.args then holds -v
 #			awklog_* assignments rather than options

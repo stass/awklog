@@ -1,0 +1,23 @@
+% Adjacent string literals are one string, the parts joined with nothing
+% between them, wherever a string literal stands: a fact, a rule's
+% constant, a query, a -q query and a join separator.  Line breaks and
+% comments may stand between the parts.
+note(mouse, "A mouse event carries " "a count").
+note(key,
+  "A key event carries "
+  "a code "   % a comment between parts
+  "and a state").
+% An escape at either side of a join stays the escape it was: \\ then n is
+% a backslash and an n, not a newline.
+note(path, "a\\" "n" "\"q\"").
+% The parts may also touch, as the -q query writes them.
+note(tag, "ab").
+takes(ann, db).
+takes(bob, db).
+takes(cy, db).
+mouse_note(T) :- note(mouse, "A mouse " "event carries a count"), T = "yes".
+roster(L) :- L = join(P, "," " ") { takes(P, db) }.
+note(key, "A key event " "carries a code and a state")?
+note(path, T)?
+mouse_note(T)?
+roster(L)?

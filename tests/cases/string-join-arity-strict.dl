@@ -1,0 +1,5 @@
+% Under -T the fact whose comma is missing states note/1, which has no
+% declaration, so the run stops there.
+#decl note(id: string, text: string).
+note("key", "A key event").
+note("mouse" "A mouse event").

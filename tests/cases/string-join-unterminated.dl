@@ -1,0 +1,7 @@
+% A part of a joined string is a literal of its own and may not span lines.
+% The error is located at the part that runs off its line, the third, not
+% at the first, where the token begins.
+note(mouse, "A mouse event "
+  "carries "
+  "a count
+  ).

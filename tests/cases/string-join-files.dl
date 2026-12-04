@@ -1,0 +1,5 @@
+% Adjacent strings join only within one file.  string-join-files-end.dl,
+% given first, ends inside a fact on a string, and this file starts with
+% one.  The fact runs on into this file, but the two strings stay two
+% tokens, and the second is a syntax error.
+"carries a count").

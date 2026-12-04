@@ -213,6 +213,29 @@ control such as 0x9b, raw or as UTF-8 U+009B, passes through to the
 terminal unchanged. A program file given to the wrapper may hold no NUL
 byte, even in a comment (see [Diagnostics](#diagnostics-and-exit-status)).
 
+**Adjacent strings join.** Two or more string literals with only spaces,
+tabs, line breaks and comments between them are one string, the parts
+joined with nothing between them, so a long text can be written over
+several lines:
+
+```prolog
+note(mouse,
+  "A mouse event carries a signed X count dx and Y count dy, each -2048 "
+  "to 2047, and the switch state b, 0 to 7.").
+```
+
+Each part is a literal of its own: it may not span lines, it takes the
+escapes above, and an unterminated part or a control byte is reported at
+the part that holds it. This holds wherever a string literal stands, a
+`-q` query and a `join` separator included. Parts join only within one file,
+all the `-q` queries counting as one: a string that ends one file and a
+string that starts the next are two strings, even where a statement runs on
+from one file into the next. Nothing remembers the parts: output and `-E`
+write the joined value. So a comma left out between two string arguments
+joins them, and the atom has one argument fewer; for a declared relation the
+fact then states an undeclared one, which `-T` refuses (`note/1 has no
+declaration, and -T requires one`; see `-T` below).
+
 **Variables** are local to the rule, constraint or query they appear in.
 `_` is the anonymous variable, and every `_` is a different one:
 `pair(_, _)` matches any pair, not only pairs of equal values.
@@ -1337,13 +1360,15 @@ with the file and line number each came from. All the real work happens in
 `END`, in order:
 
 1. **Lex and parse.** A hand-written lexer walks a (line, column) cursor over
-   the saved lines, so every token knows its `file:line:column` for free. The
-   parser is recursive descent with one token of lookahead, and a second only
-   to tell whether a statement starts with a label and whether a literal
-   that starts with a name is an atom or an operand (`foo = X`,
-   `n mod 2 = 1`). A literal that starts with a function's name and `(` is
-   told apart by a scan past the parenthesized group, which stops at the
-   end of the statement or at a lexical error, left for the parser to
+   the saved lines, so every token knows its `file:line:column` for free.
+   Adjacent string literals become one token there, at the first part's
+   location, so the parser never sees the parts. The parser is recursive
+   descent with one token of lookahead, and a second only to tell whether
+   a statement starts with a label and whether a literal that starts with a
+   name is an atom or an operand (`foo = X`, `n mod 2 = 1`). A literal that
+   starts with a function's name and `(` is told apart by a scan past the
+   parenthesized group, which stops at the end of the statement or at a
+   lexical error, left for the parser to
    report in its turn; only those literals pay for it. So is an aggregate,
    by a scan past `V =`, the reducer's name and its arguments to the `{`,
    and on to the token after the `}`, which tells an aggregate alone from

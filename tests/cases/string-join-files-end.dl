@@ -1,0 +1,3 @@
+% The first of the two files string-join-files runs: it ends inside a fact,
+% on a string.  Run alone, as here, the input ends inside the fact.
+note(mouse, "A mouse event "

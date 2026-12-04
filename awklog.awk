@@ -516,6 +516,14 @@ function source_where(i, col) {
 	return src_file[i] ":" src_fnr[i]
 }
 
+# Lines i <= j come from one file when no file starts after line i and by
+# line j.  The names cannot tell, since one file may be given twice; but FNR
+# starts again at 1 in each file, so a file starting between them leaves
+# src_fnr[j] - src_fnr[i] short of j - i.
+function source_same_file(i, j) {
+	return src_fnr[j] - src_fnr[i] == j - i
+}
+
 # Query text from -q becomes ordinary source lines, so it lexes with the same
 # cursor and reports the same file:line:col diagnostics.  Several -q queries
 # arrive joined by newlines and so become several lines of "<query>".
@@ -735,7 +743,7 @@ function lex_scan(   line, c, span, two) {
 	c = substr(line, lex_col, 1)
 
 	if (c == "\"")
-		return lex_string(line)
+		return lex_strings(line)
 
 	if (c == "#")
 		return lex_directive(line)
@@ -931,6 +939,35 @@ function spelled_value(t,   prefix) {
 	    (t == "" || lex_span(t, 1, DIGITS) != byte_count(t)))
 		return -1
 	return literal_value(t)
+}
+
+# String literals with only space, line ends and comments between them are
+# one STR token, their values joined with nothing between, so a long text can
+# be written over several lines.  The token stands at its first part; an
+# error inside a later part is reported at that part.  Skipping the space
+# after the last part is harmless, since the next scan would skip it anyway
+# and leave the same end-of-input location.  Under lex_quiet an error in a
+# part returns, so the loop stops on lex_bad instead of reading on; lex_bad
+# is only tested there, since a scan ahead leaves it set behind.  Parts join
+# only within one file: a statement may run on into the next file, but a
+# string that ends one file and a string that starts the next are two
+# tokens.
+function lex_strings(line,   out, first) {
+	first = lex_i
+	lex_string(line)
+	out = pk_text
+	while (!(lex_quiet && lex_bad)) {
+		lex_skip_space()
+		if (lex_i > src_n || !source_same_file(first, lex_i))
+			break
+		line = src_text[lex_i]
+		if (substr(line, lex_col, 1) != "\"")
+			break
+		lex_string(line)
+		out = out pk_text
+	}
+	pk_text = out
+	return pk_kind = "STR"
 }
 
 # String literals do not span lines; the escapes are \\ \" \n \t \r and no

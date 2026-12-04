@@ -1,0 +1,1 @@
+string-join-arity-strict.dl:5:1: error: note/1 has no declaration, and -T requires one
