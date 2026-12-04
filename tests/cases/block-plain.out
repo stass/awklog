@@ -1,0 +1,34 @@
+register/9 3
+id device name address width read write power_on bus_reset
+reg_csr iob csr 256074 16 "CSR" "CSR" zero zero
+reg_empty iob empty 0 1 "" "" zero zero
+reg_iob_mouse_y iob mouse_y 256068 16 "Bits 11-0 the Y counter, ..." "Dropped; no error bit is set (read_only_writes)." power_on bus_reset
+
+register_io/2 1
+register symbol_name
+reg_iob_mouse_y "MOUSE-HARDWARE-VIRTUAL-ADDRESS"
+
+statement/2 1
+register text
+reg_iob_mouse_y "The mouse's Y counter and switches."
+
+register_devs/2 5
+register dev
+reg_csr csr
+reg_empty none
+reg_iob_mouse_y csr
+reg_iob_mouse_y keys
+reg_iob_mouse_y mouse_y
+
+cite_lines/4 1
+register file first last
+reg_iob_mouse_y iob 82 91
+
+cite_file/5 2
+register document file first last
+reg_csr usim "csr.c" 10 12
+reg_iob_mouse_y usim "iob.c" 160 167
+
+flagged/1 1
+register
+reg_csr

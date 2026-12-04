@@ -1,0 +1,16 @@
+% A fact inside a block is checked as if written out, at its own line and
+% column, and the messages quote the row with the block's id in it.  The
+% id's fit to an inner relation's first column is that relation's own type
+% check.  Each misfit is listed and the run stops before evaluation.
+#decl register(id: symbol, width: 1..32).
+#decl cite(register: symbol, first: integer, last: integer).
+#decl owner(register: symbol, who: symbol).
+register(a, 16) {
+  cite(1, "x").
+  cite(2, 3).
+     cite(last: 4, first: y).
+}
+width(7) {
+  owner(seven).
+}
+cite(R, F, L)?

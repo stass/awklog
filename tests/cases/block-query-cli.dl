@@ -1,0 +1,2 @@
+% -q takes only queries, and a block is refused as a fact is.
+p(a, b).

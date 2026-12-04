@@ -627,6 +627,43 @@ given`, `register: columns address, width are not given`). Each of these
 stops the run at the first, in source order: like a fact with a variable,
 it is a mistake in how the program is written, not bad data.
 
+**Blocks.** A fact followed by braces in place of its `.` heads a block of
+facts that share its first argument:
+
+```prolog
+register(id: reg_mouse_y, device: iob, address: 0o764104, width: 16) {
+  register_devs(mouse_y).
+  register_devs(csr).
+  cite_lines(iob, 82, 91).
+  cite_file(document: usim, file: "iob.c", first: 160, last: 167).
+  flagged.
+}
+```
+
+The head is stated as the fact it is, and each fact inside takes the
+block's id, the head's first argument as written, before its own:
+`cite_lines(iob, 82, 91).` states `cite_lines(reg_mouse_y, iob, 82, 91)`,
+and `flagged.` states `flagged(reg_mouse_y)`. A block is only spelling:
+each fact is typed, counted and checked as if written out, at its own line
+and column, and the same relation may be stated for the same id outside
+the block. Whether the id suits an inner relation's first column is that
+relation's declaration's own check. The head and the facts inside may be
+positional or named; a named head gives the first column first
+(`register: a block's head gives the first column, id, first`), and a
+named fact inside names every column but the first, which the block gives
+(`cite_file: column register is given by the block`). These two are found
+once the program is read and stop the run at the first, as the other
+named-argument errors do.
+
+The head needs an argument to share (`a block's head needs an argument to
+share`). Only facts stand inside: no rule, query, constraint, label or
+declaration (`a block holds only facts`), and no block (`blocks do not
+nest`); each fact ends with its own `.`, and a block left open reads to
+the end of the input (`expected a fact or '}', found end of input`). A
+block is a fact, so `-q` refuses one. A relation called `count`, `sum`,
+`bor`, `min`, `max` or `join` cannot head a block: before braces those
+words begin an aggregate, as anywhere a literal begins.
+
 **`-T`** makes the declarations complete for every value a program states:
 each relation that at least one fact states must be declared, whether or
 not rules also derive it, and the first fact of one that is not stops the
@@ -1072,7 +1109,18 @@ rules.dl:1:1: error: unsafe rule: variable 'X' in the head of p/1 is not bound b
 
 An error in the program stops the run at the first one; there is no error
 recovery. A fact whose named arguments do not fit its declaration is such
-an error. Errors in the data are listed in full, and then the run stops
+an error, and so is a block written wrongly:
+
+```text
+devices.dl:40:1: syntax error: a block's head needs an argument to share
+devices.dl:44:3: syntax error: a block holds only facts
+devices.dl:44:3: syntax error: blocks do not nest
+devices.dl:40:1: error: register: a block's head gives the first column, id, first
+devices.dl:47:3: error: cite_file: column register is given by the block
+```
+
+A fact inside a block is reported at its own line and column, the head at
+the block's start. Errors in the data are listed in full, and then the run stops
 with status 1: every fact that does not fit its declaration, every
 restatement of a row of a `distinct` relation, every violation of a `#decl`
 due at a check point (see [The language](#the-language)), and every violated
@@ -1454,7 +1502,10 @@ with the file and line number each came from. All the real work happens in
    list of named variables, and a constraint is a query whose rows are
    violations. A fact, which must be ground, is kept as one compact record
    instead (the key of its row and where it stands), since a program may
-   state far more facts than it has rules. Everything gets an
+   state far more facts than it has rules. A block is spelling the parser
+   undoes: once its head is stored, the head's first argument is put in
+   place before each inner fact's own arguments, so every fact inside is
+   stored as if written out, at its own location. Everything gets an
    integer id and lives in flat arrays (`rule_lit_pred[r, i]`,
    `term_val[r, i, k]`, …), since POSIX awk has no nested arrays. Each variable
    becomes a small numbered slot, so evaluation never looks up a name.

@@ -1,0 +1,1 @@
+block-distinct.dl:8:1: error: flag: row stated twice, first at block-distinct.dl:5:3 (distinct): flag(a, ro)

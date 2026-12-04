@@ -1,0 +1,39 @@
+% A fact followed by braces heads a block, and each fact inside takes the
+% head's first argument before its own: cite_lines(iob, 82, 91) inside
+% states cite_lines/4, and flagged states flagged/1.  The head may be named
+% or positional, and so may each fact inside, which names every column but
+% the first.  A block may be empty, and a relation stated inside may be
+% stated for the same id outside too.  block-plain is this program written
+% out, and its -E output is byte-identical.
+register(id: reg_iob_mouse_y, device: iob, name: mouse_y,
+         address: 0o764104, width: 16,
+         read: "Bits 11-0 the Y counter, ...",
+         write: "Dropped; no error bit is set (read_only_writes).",
+         power_on: power_on, bus_reset: bus_reset) {
+  register_io("MOUSE-HARDWARE-VIRTUAL-ADDRESS").
+  statement("The mouse's Y counter and switches.").
+  register_devs(mouse_y).
+  register_devs(csr).
+  cite_lines(iob, 82, 91).
+  cite_file(document: usim, file: "iob.c", first: 160, last: 167).
+}
+register_devs(reg_iob_mouse_y, keys).
+
+register(reg_csr, iob, csr, 0o764112, 16, "CSR", "CSR", zero, zero) {
+  flagged.
+  cite_file(last: 12, first: 10, file: "csr.c", document: usim).
+  register_devs(csr).
+}
+register(reg_empty, iob, empty, 0, 1, "", "", zero, zero) { }
+register_devs(reg_empty, none).
+
+#decl register(id: symbol, device: symbol, name: symbol, address: integer,
+               width: 1..32, read: string, write: string,
+               power_on: symbol, bus_reset: symbol).
+#decl register_io(register: symbol, symbol_name: string).
+#decl statement(register: symbol, text: string).
+#decl register_devs(register: symbol, dev: symbol).
+#decl cite_lines(register: symbol, file: symbol, first: integer, last: integer).
+#decl cite_file(register: symbol, document: symbol, file: string,
+                first: integer, last: integer).
+#decl flagged(register: symbol).

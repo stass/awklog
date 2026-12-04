@@ -1,0 +1,4 @@
+% Nor a query.
+register(a, 16) {
+  flag(X)?
+}

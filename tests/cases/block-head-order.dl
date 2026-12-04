@@ -1,0 +1,7 @@
+% A named head must give the first column first: the block's id is the
+% head's first argument as written.
+#decl register(id: symbol, width: 1..32).
+#decl flag(register: symbol, name: symbol).
+register(width: 16, id: a) {
+  flag(ro).
+}

@@ -1,0 +1,7 @@
+% Blocks do not nest.
+register(a, 16) {
+  flag(ro).
+  field(low, 0) {
+    bit(3).
+  }
+}

@@ -1,0 +1,4 @@
+% A fact inside a block ends with its own '.'.
+register(a, 16) {
+  flag(ro)
+}

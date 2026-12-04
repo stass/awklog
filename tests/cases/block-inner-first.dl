@@ -1,0 +1,8 @@
+% A named fact inside a block names every column but the first, which the
+% block gives.
+#decl register(id: symbol, width: 1..32).
+#decl cite(register: symbol, document: symbol, first: integer).
+register(id: a, width: 16) {
+  cite(document: usim, first: 3).
+  cite(first: 4, register: a, document: usim).
+}

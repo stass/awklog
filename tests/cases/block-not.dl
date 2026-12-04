@@ -1,0 +1,4 @@
+% A block's head is a fact, so it must be a positive atom.
+not register(a, 16) {
+  flag(ro).
+}

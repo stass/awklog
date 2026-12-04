@@ -1339,11 +1339,49 @@ function parse_statement(query_only,   r, fact) {
 	# the whole thing, and marking its predicate as defined on the way
 	# through would silence an undefined warning that belongs elsewhere.
 	if (fact)
-		fact_store(r)
+		fact_store(r, fact == 2)
 	else if (!rule_is_query[r]) {
 		pred_has_rule[rule_head_pred[r]] = 1
 		stat_rules++
 	}
+	if (fact == 2)
+		parse_block(r)
+}
+
+# block := fact-head "{" fact* "}"   -- the head, fact r, is already stored.
+#
+# A block is only spelling: each fact inside states the row it would state
+# written out, the head's first argument put before its own, and keeps its
+# own place for diagnostics.  The id travels to parse_atom() through
+# block_open, block_kind and block_val; fact r's slot is reused by the next
+# statement, so they are copied first.  A block ends at its "}", so only
+# facts may stand inside.  A statement that its first tokens show is no
+# fact, a #decl, a ":-" or a label, is refused before it is parsed; any
+# other is refused by parse_headed() once its first literal is read.
+function parse_block(r,   s) {
+	block_open = 1
+	block_kind = rule_head_kind[r, 1]
+	block_val = rule_head_val[r, 1]
+	for (;;) {
+		if (lex_peek() == "}") {
+			lex_next()
+			break
+		}
+		if (pk_kind == "EOF")
+			die(source_where(pk_ln, pk_col), "syntax error: expected " \
+				"a fact or '}', found " token_desc(pk_kind, pk_text))
+		if (pk_kind == "#decl" || pk_kind == ":-" ||
+		    (pk_kind == "IDENT" && lex_peek2() == "::"))
+			block_not_fact(pk_ln, pk_col)
+		s = rule_new(pk_ln, pk_col)
+		parse_headed(s)
+		fact_store(s, 0)
+	}
+	block_open = 0
+}
+
+function block_not_fact(ln, col) {
+	die(source_where(ln, col), "syntax error: a block holds only facts")
 }
 
 # label := name "::"
@@ -1367,7 +1405,10 @@ function parse_label(r) {
 
 # A statement that starts with a literal: a fact, a rule or a query, told
 # apart by what follows the first literal.  Returns 1 for a fact, which the
-# caller moves out of the rule's slot.
+# caller moves out of the rule's slot, and 2 for a fact followed by "{",
+# which heads a block (parse_block()).  Inside a block only a fact may
+# stand, so the other statements are refused there once their first literal
+# is read.
 #
 # A head's arguments may be expressions and folds (parse_head_term()), which
 # head_assign() moves into the body.  The folds take the positions after the
@@ -1383,6 +1424,11 @@ function parse_headed(r,   k, n) {
 	n = parse_literal(r, 1)
 	parse_head = 0
 	k = lex_peek()
+	if (block_open && (k == ":-" || k == "," || k == "?"))
+		block_not_fact(rule_line[r], rule_col[r])
+	if (block_open && k == "{")
+		die(source_where(rule_line[r], rule_col[r]),
+			"syntax error: blocks do not nest")
 	if (head_named && (k == ":-" || k == "," || k == "?"))
 		die(source_where(head_named_line, head_named_col),
 			"syntax error: named arguments stand only in a fact")
@@ -1395,7 +1441,7 @@ function parse_headed(r,   k, n) {
 		rule_body_n[r] = parse_body(r, n > 1 ? n : 0)
 		expect(".", "'.'")
 		head_assign(r, n)
-	} else if (k == ".") {
+	} else if (k == "." || k == "{") {
 		lex_next()
 		if (rule_lit_kind[r, 1] != 1)
 			die(source_where(rule_line[r], rule_col[r]),
@@ -1406,7 +1452,13 @@ function parse_headed(r,   k, n) {
 				"syntax error: a fact's arguments are terms; a " \
 				"computed value needs a rule with a body")
 		rule_promote_head(r)
-		return 1
+		if (k == ".")
+			return 1
+		if (rule_head_arity[r] == 0)
+			die(source_where(rule_line[r], rule_col[r]),
+				"syntax error: a block's head needs an argument " \
+				"to share")
+		return 2
 	} else if (k == "," || k == "?") {
 		if (head_expr_k > 0)
 			die(source_where(head_term_line[head_expr_k],
@@ -1422,6 +1474,9 @@ function parse_headed(r,   k, n) {
 		rule_query_head(r)
 		query_n++
 		query_rule[query_n] = r
+	} else if (block_open) {
+		die(source_where(pk_ln, pk_col), "syntax error: expected '.', " \
+			"found " token_desc(pk_kind, pk_text))
 	} else {
 		die(source_where(pk_ln, pk_col), "syntax error: expected ':-', '.' " \
 			"or '?', found " token_desc(pk_kind, pk_text))
@@ -1558,8 +1613,10 @@ function head_assign(r, n,   k, j, s) {
 # fact_names[f], joined by SUBSEP; named_fact[1..named_fact_n] lists those
 # facts in source order.  Its declaration may come later in the program, so
 # decl_name_facts() puts the row in column order once every statement is
-# read.
-function fact_store(r,   p, n, k, name, argv) {
+# read.  Inside a block the first name is empty, the block's id standing
+# there; a named fact that heads a block (block_head) is listed in
+# named_block_head[f], since its first name must be the first column's.
+function fact_store(r, block_head,   p, n, k, name, argv) {
 	p = rule_head_pred[r]
 	n = rule_head_arity[r]
 	for (k = 1; k <= n; k++) {
@@ -1583,6 +1640,8 @@ function fact_store(r,   p, n, k, name, argv) {
 			name = name SUBSEP head_arg_name[k]
 		fact_names[fact_n] = name
 		named_fact[++named_fact_n] = fact_n
+		if (block_head)
+			named_block_head[fact_n] = 1
 	}
 	rule_n--
 	if (!(p in pred_first_fact)) {
@@ -1827,9 +1886,18 @@ function atom_not_call(r, i, name, ln, col) {
 # argument must be named.  Otherwise none may be, so a ":" after a later
 # argument mixes the two kinds.  Only the first argument is looked at
 # twice, so a positional fact pays for one token's lookahead at most.
+#
+# Inside a block the head's first argument is the block's id, already in
+# place before the arguments written, and it has no name.
 function parse_atom(r, i, name, ln, col,   argc, k, mask, head) {
 	argc = 0
 	head = i == 1 && parse_head
+	if (head && block_open) {
+		argc = 1
+		term_kind[r, 1, 1] = block_kind
+		term_val[r, 1, 1] = block_val
+		head_arg_name[1] = ""
+	}
 	if (lex_peek() == "(") {
 		lex_next()
 		if (lex_peek() == ")") {
@@ -2619,6 +2687,11 @@ function decl_parse_bound() {
 # written, not bad data, and its predicate has the arity written, which no
 # later stage may see.  This runs before decl_resolve(), which would
 # otherwise report that arity as a use of the relation.
+#
+# A block supplies the first column of each fact inside it, under an empty
+# name, so such a fact names every column but that one.  The block's id is
+# its head's first argument as written, so a named head must give the first
+# column first.
 function decl_name_facts(   i, f, p, d, n, j, k, names, argv, row, given,
     missing, m) {
 	for (i = 1; i <= named_fact_n; i++) {
@@ -2631,14 +2704,26 @@ function decl_name_facts(   i, f, p, d, n, j, k, names, argv, row, given,
 		n = split(fact_names[f], names, SUBSEP)
 		fact_row(f, argv)
 		for (j = 1; j <= n; j++) {
+			if (names[j] == "") {
+				row[1] = argv[j]
+				given[1] = i
+				continue
+			}
 			if (!((d, names[j]) in decl_col_at))
 				die(statement_where(-f), "error: " decl_name[d] \
 					" has no column " names[j] " (" \
 					decl_column_list(d) ")")
 			k = decl_col_at[d, names[j]]
+			if (k == 1 && names[1] == "")
+				die(statement_where(-f), "error: " decl_name[d] \
+					": column " names[j] " is given by the block")
 			row[k] = argv[j]
 			given[k] = i
 		}
+		if ((f in named_block_head) && decl_col_at[d, names[1]] != 1)
+			die(statement_where(-f), "error: " decl_name[d] ": a " \
+				"block's head gives the first column, " \
+				decl_col_name[d, 1] ", first")
 		if (n < decl_arity[d]) {
 			missing = ""
 			m = 0
@@ -2652,6 +2737,8 @@ function decl_name_facts(   i, f, p, d, n, j, k, names, argv, row, given,
 		}
 		fact_key[f] = tuple_key(p, n, row)
 		delete fact_names[f]
+		if (f in named_block_head)
+			delete named_block_head[f]
 	}
 }
 

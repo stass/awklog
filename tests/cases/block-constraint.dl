@@ -1,0 +1,5 @@
+% Nor a constraint, labelled or not.
+register(a, 16) {
+  flag(ro).
+  no_wo :: :- flag(wo).
+}

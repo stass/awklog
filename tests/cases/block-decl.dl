@@ -1,0 +1,4 @@
+% Nor a declaration.
+register(a, 16) {
+  #decl flag(register: symbol, name: symbol).
+}

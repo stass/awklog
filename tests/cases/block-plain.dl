@@ -1,0 +1,30 @@
+% block written out without blocks: its -E output is byte-identical.
+register(reg_iob_mouse_y, iob, mouse_y, 0o764104, 16,
+         "Bits 11-0 the Y counter, ...",
+         "Dropped; no error bit is set (read_only_writes).",
+         power_on, bus_reset).
+register_io(reg_iob_mouse_y, "MOUSE-HARDWARE-VIRTUAL-ADDRESS").
+statement(reg_iob_mouse_y, "The mouse's Y counter and switches.").
+register_devs(reg_iob_mouse_y, mouse_y).
+register_devs(reg_iob_mouse_y, csr).
+cite_lines(reg_iob_mouse_y, iob, 82, 91).
+cite_file(reg_iob_mouse_y, usim, "iob.c", 160, 167).
+register_devs(reg_iob_mouse_y, keys).
+
+register(reg_csr, iob, csr, 0o764112, 16, "CSR", "CSR", zero, zero).
+flagged(reg_csr).
+cite_file(reg_csr, usim, "csr.c", 10, 12).
+register_devs(reg_csr, csr).
+register(reg_empty, iob, empty, 0, 1, "", "", zero, zero).
+register_devs(reg_empty, none).
+
+#decl register(id: symbol, device: symbol, name: symbol, address: integer,
+               width: 1..32, read: string, write: string,
+               power_on: symbol, bus_reset: symbol).
+#decl register_io(register: symbol, symbol_name: string).
+#decl statement(register: symbol, text: string).
+#decl register_devs(register: symbol, dev: symbol).
+#decl cite_lines(register: symbol, file: symbol, first: integer, last: integer).
+#decl cite_file(register: symbol, document: symbol, file: string,
+                first: integer, last: integer).
+#decl flagged(register: symbol).

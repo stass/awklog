@@ -1,0 +1,5 @@
+% Before braces a reducer's name is a reducer, as everywhere a literal
+% begins, so a relation called count cannot head a block.
+count(a) {
+  p(b).
+}

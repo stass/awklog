@@ -1,0 +1,6 @@
+% Only facts stand inside a block: a rule is refused at its start, before
+% its body is read.
+register(a, 16) {
+  flag(ro).
+  flag(X) :- other(X).
+}

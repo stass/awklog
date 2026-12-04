@@ -1,0 +1,5 @@
+% A block's head needs an argument for the facts inside to share.
+#decl initialized.
+initialized {
+  flag(ro).
+}

@@ -1,0 +1,9 @@
+% A row stated in a block and again outside it is stated twice.
+#decl register(id: symbol, width: 1..32).
+#decl flag(register: symbol, name: symbol) distinct.
+register(a, 16) {
+  flag(ro).
+  flag(wo).
+}
+flag(a, ro).
+flag(R, N)?
