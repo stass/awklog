@@ -1,0 +1,10 @@
+% A fact of the wrong type is listed and left out, and the checks before
+% evaluation still list the violations among the facts that remain.
+#decl course(code: symbol).
+#decl takes(student: symbol, course: course).
+#decl term(name: symbol) one.
+course(cs101).
+takes(ann, cs101).
+takes(bob, 42).
+takes(cat, ma201).
+takes(S, C)?

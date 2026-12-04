@@ -1,0 +1,3 @@
+decl-fact-domain.dl:8:1: error: takes(bob, 42): column course holds symbols, not the integer 42
+decl-fact-domain.dl:4:1: error: takes(cat, ma201): ma201 is not a value of course (column course)
+decl-fact-domain.dl:5:1: error: term: no row (one)

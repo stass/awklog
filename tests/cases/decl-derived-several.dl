@@ -1,0 +1,12 @@
+% A row a rule derives that does not fit its declaration is an error in the
+% program, so the first one stops the run at its rule and no later one is
+% reported.
+#decl grade(student: symbol, score: 0..100).
+#decl curved(student: symbol, score: 0..100).
+#decl label(student: symbol, mark: symbol).
+grade(ann, 98).
+grade(bob, 99).
+curved(S, C) :- grade(S, G), C = G + 5.
+label(S, M) :- grade(S, G), M = G.
+curved(S, C)?
+label(S, M)?

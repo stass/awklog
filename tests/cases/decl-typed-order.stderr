@@ -1,1 +1,2 @@
 decl-typed-order.dl:5:1: error: size(b, two): column n holds integers, not the symbol two
+decl-typed-order.dl:6:1: error: colour/2 has no declaration, and -T requires one

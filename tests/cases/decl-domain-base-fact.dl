@@ -1,8 +1,9 @@
 % Values of the right base type outside integer and string domains, and a
-% value of the wrong base type, which the store refuses first.
+% value outside its interval, which the store refuses: all three are listed.
 #decl width(bits: 8..64).
 #decl title(text: string).
 #decl reg(name: symbol, bits: width, title: title).
 width(8). width(32).
+width(128).
 title("a counter").
 reg(pc, 16, "a counter"). reg(sp, 8, "A counter").

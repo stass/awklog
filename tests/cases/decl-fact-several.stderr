@@ -1,0 +1,4 @@
+decl-fact-several.dl:8:1: error: grade(bob, 101): 101 is outside 0..100 (column score)
+decl-fact-several.dl:9:1: error: title(cs101, programs): column name holds strings, not the symbol programs
+decl-fact-several.dl:10:1: error: grade(cat, high): column score holds integers, not the symbol high
+decl-fact-several.dl:12:1: error: title(3, "Logic"): column course holds symbols, not the integer 3

@@ -1,2 +1,3 @@
+decl-domain-base-fact.dl:7:1: error: width(128): 128 is outside 8..64 (column bits)
 decl-domain-base-fact.dl:5:1: error: reg(pc, 16, "a counter"): 16 is not a value of width (column bits)
 decl-domain-base-fact.dl:5:1: error: reg(sp, 8, "A counter"): "A counter" is not a value of title (column title)

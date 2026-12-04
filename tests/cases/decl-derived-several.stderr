@@ -1,0 +1,1 @@
+decl-derived-several.dl:9:1: error: curved(ann, 103): 103 is outside 0..100 (column score)

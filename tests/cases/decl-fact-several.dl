@@ -1,0 +1,14 @@
+% Every fact that does not fit its declaration is listed at the fact, in
+% source order across relations, and then the run stops before evaluation.
+% A misfit stated twice is listed once, as a good row stated twice is kept
+% once.
+#decl grade(student: symbol, score: 0..100).
+#decl title(course: symbol, name: string).
+grade(ann, 90).
+grade(bob, 101).
+title(cs101, programs).
+grade(cat, high).
+title(ma201, "Algebra").
+title(3, "Logic").
+grade(bob, 101).
+grade(S, G)?

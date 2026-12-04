@@ -1,0 +1,2 @@
+decl-fact-misfit-missing.dl:8:1: error: grade(bob, 101): 101 is outside 0..100 (column score)
+decl-fact-misfit-missing.dl:5:1: error: grade: no row for s=ann (one per s)

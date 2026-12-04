@@ -1,0 +1,1 @@
+decl-fact-misfit-one.dl:6:1: error: grade(bob, 101): 101 is outside 0..100 (column score)

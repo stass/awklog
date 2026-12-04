@@ -37,10 +37,11 @@ END {
 	check_program()
 	stratify()
 	decl_plan()
-	# A declaration's violation, like a violated constraint, stops
-	# evaluation and the queries, but the run still ends normally: the
-	# dump shows the relations as far as they were computed.
-	complete = decl_point(-1) == 0
+	# A fact that does not fit its declaration, or a declaration's
+	# violation, like a violated constraint, stops evaluation and the
+	# queries, but the run still ends normally: the dump shows the
+	# relations as far as they were computed.
+	complete = decl_point(-1) + fact_misfits == 0
 	if (!opt_check) {
 		if (complete)
 			complete = evaluate()
@@ -249,6 +250,7 @@ function init(   code) {
 	stat_files = 0
 	stat_input_facts = 0
 	stat_dup_facts = 0
+	fact_misfits = 0
 	stat_rules = 0
 	stat_undefined = 0
 	stat_unused = 0
@@ -996,21 +998,26 @@ function tuple_key(p, n, argv,   key, k) {
 # is charged once, through grow() on its key, which spells every value it
 # holds; the other arrays hold the same row again under its id.
 #
-# A new row of a declared relation must conform to its declaration first;
-# r is the rule that derived it, or -f for fact f that stated it (see
-# statement_where()), where a refusal ends the run.  Only a new row is
-# checked, since a row already stored was checked when it was stored.  So
-# the check runs once per stored row, whichever engine derives it and
-# however often, and its work, one test per column, is a fixed share of the
-# row that grow() charges below; it is not charged again.
-function tuple_add(p, n, argv, r,   key, t, k, j) {
+# r is the rule that derived the row, or -f for fact f that stated it (see
+# statement_where()).  A new derived row of a declared relation must conform
+# to its declaration first, and a refusal ends the run at its rule; a stated
+# row needs no check here, since load_facts() stores only the facts that
+# fit.  Only a new row is checked, since a row already stored was checked
+# when it was stored.  So the check runs once per derived row, whichever
+# engine derives it and however often, and its work, one test per column,
+# is a fixed share of the row that grow() charges below; it is not charged
+# again.
+function tuple_add(p, n, argv, r,   key, t, k, j, why) {
 	key = tuple_key(p, n, argv)
 	if (key in tuple_exists) {
 		tuple_added = 0
 		return tuple_exists[key]
 	}
-	if (p in decl_of)
-		decl_conform(decl_of[p], n, argv, r)
+	if (r > 0 && (p in decl_of)) {
+		why = decl_misfit(decl_of[p], n, argv)
+		if (why != "")
+			die(statement_where(r), "error: " why)
+	}
 	tuple_n++
 	t = tuple_n
 	grow(tuple_exists, key, t)
@@ -2363,15 +2370,24 @@ function decl_resolve(   d, k, key, p) {
 	}
 }
 
-# Under -T every relation a fact states is declared, whether or not rules
-# also derive it, so every stated value is typed.  A relation only rules
-# derive is a helper and needs none: its values come from rules over typed
-# ones.
-function decl_typed_fact(f, p) {
-	if (!(p in decl_of))
-		die(source_where(fact_line[f], fact_col[f]), "error: " \
-			predicate_label(p) " has no declaration, and -T " \
-			"requires one")
+# Whether fact f, a row of predicate p, fits its declaration; one that does
+# not is reported at the fact.  Under -T every relation a fact states is
+# declared, whether or not rules also derive it, so every stated value is
+# typed.  A relation only rules derive is a helper and needs none: its
+# values come from rules over typed ones.
+function decl_fact_fits(f, p, n, argv,   why) {
+	if (!(p in decl_of)) {
+		if (opt_typed)
+			die(statement_where(-f), "error: " \
+				predicate_label(p) " has no declaration, and " \
+				"-T requires one")
+		return 1
+	}
+	why = decl_misfit(decl_of[p], n, argv)
+	if (why == "")
+		return 1
+	stderr_line(statement_where(-f) ": error: " why)
+	return 0
 }
 
 # Whether predicate p has a declaration, which defines it for the
@@ -2436,10 +2452,9 @@ function decl_domain_base(d, k,   where, name, e, steps) {
 	die(where, "error: domain cycle through " name)
 }
 
-# Refuses a row of declaration d with a value outside its column's base type
-# or interval.  r is the fact or rule that stated or derived the row, and
-# the run ends there.
-function decl_conform(d, n, argv, r,   k, v, base, x, why) {
+# Why a row of declaration d does not fit it, quoting the row, or "" when it
+# does: a value outside its column's base type or interval.
+function decl_misfit(d, n, argv,   k, v, base, x, why) {
 	for (k = 1; k <= n; k++) {
 		v = argv[k]
 		base = decl_col_base[d, k]
@@ -2456,9 +2471,9 @@ function decl_conform(d, n, argv, r,   k, v, base, x, why) {
 					" (column " decl_col_name[d, k] ")"
 		}
 		if (why != "")
-			die(statement_where(r), "error: " \
-				decl_row_text(d, n, argv) ": " why)
+			return decl_row_text(d, n, argv) ": " why
 	}
+	return ""
 }
 
 function decl_row_text(d, n, argv,   text, k) {
@@ -2805,12 +2820,14 @@ function decl_key_text(d, j, row,   text, sep, k) {
 # declaration d holds there, or without per, whether d has no row.
 # Reporting names each missing value once, in order: sorted, a value
 # repeated over several rows of the domain comes in one run.  The lookups
-# go through d's index on the column, built and charged once.
+# go through d's index on the column, built and charged once.  A row that a
+# misfit fact states is not missing: the user wrote it, and its fact has
+# been reported already.
 function decl_some(d, j, report,   p, k, e, n, i, v, previous, argv,
     missing) {
 	p = decl_pred[d]
 	if (index(decl_mul_mask[d, j], "1") == 0) {
-		if (p != 0 && pred_tuple_count[p] > 0)
+		if (p != 0 && (pred_tuple_count[p] > 0 || (p in misfit_n)))
 			return 0
 		if (report)
 			decl_report(d, decl_name[d] ": no row (" \
@@ -2828,8 +2845,8 @@ function decl_some(d, j, report,   p, k, e, n, i, v, previous, argv,
 			continue
 		previous = v
 		argv[k] = v
-		if (p != 0 &&
-		    index_has(p, decl_mul_mask[d, j], argv))
+		if (p != 0 && (index_has(p, decl_mul_mask[d, j], argv) ||
+		    misfit_holds(p, decl_mul_mask[d, j], argv)))
 			continue
 		missing++
 		if (report)
@@ -2839,6 +2856,21 @@ function decl_some(d, j, report,   p, k, e, n, i, v, previous, argv,
 	}
 	sort_clear()
 	return missing
+}
+
+# Whether a misfit fact of p holds argv's values at the positions mask
+# marks.  The list holds only the facts load_facts() refused, which stop the
+# run, and is scanned only for a value otherwise missing.
+function misfit_holds(p, mask, argv,   want, i, row) {
+	if (!(p in misfit_n))
+		return 0
+	want = projection_key(p, mask, argv)
+	for (i = 1; i <= misfit_n[p]; i++) {
+		fact_row(misfit_fact[p, i], row)
+		if (projection_key(p, mask, row) == want)
+			return 1
+	}
+	return 0
 }
 
 # Whether every domain-typed column of tuple t of declaration d holds a
@@ -2915,21 +2947,30 @@ function decl_mark(p) {
 # predicate, then each value, after a SUBSEP each.  The key is cut with
 # index() rather than split(), because BWK awk's split() on a one-character
 # separator also breaks at a newline, which a string value may hold.
-function load_facts(   f, p, n, i, key, argv) {
+#
+# A fact that does not fit its declaration is bad data rather than a bad
+# program, so each is reported at its fact, in source order, and left
+# unstored, and loading goes on; fact_misfits counts them, and the run stops
+# once the checks due before evaluation have reported the rest of the data.
+# A misfit stated again is reported once, as a good row stated again is
+# stored once.  The report is written straight to standard error and charges
+# nothing, so the good facts cost what they would without the bad ones.
+#
+# Each misfit is also listed under its predicate, as misfit_fact[p, i] for i
+# up to misfit_n[p], so that a "some" or "one" clause does not report a value
+# the user did write a row for as missing (misfit_holds()).
+function load_facts(   f, p, n, argv) {
 	for (f = 1; f <= fact_n; f++) {
-		key = fact_key[f]
-		i = index(key, SUBSEP)
-		p = (i ? substr(key, 1, i - 1) : key) + 0
-		n = 0
-		while (i) {
-			key = substr(key, i + 1)
-			i = index(key, SUBSEP)
-			argv[++n] = i ? substr(key, 1, i - 1) : key
+		if (fact_key[f] in misfit_key)
+			continue
+		p = fact_pred(f)
+		n = fact_row(f, argv)
+		if (!decl_fact_fits(f, p, n, argv)) {
+			fact_misfits++
+			misfit_key[fact_key[f]] = 1
+			misfit_fact[p, ++misfit_n[p]] = f
+			continue
 		}
-		# Checked as each fact is stored, so the first offending fact in
-		# source order is the one reported, undeclared or ill-typed.
-		if (opt_typed)
-			decl_typed_fact(f, p)
 		# Stale argv entries past n are never read: the key stops at n.
 		limit_at(statement_where(-f), " while loading facts; the facts " \
 		    "need a larger ")
@@ -2940,6 +2981,24 @@ function load_facts(   f, p, n, i, key, argv) {
 			stat_dup_facts++
 	}
 	limit_at_statement(0, "")
+}
+
+function fact_pred(f,   i) {
+	i = index(fact_key[f], SUBSEP)
+	return (i ? substr(fact_key[f], 1, i - 1) : fact_key[f]) + 0
+}
+
+# The values of fact f into argv[1..n]; returns n.
+function fact_row(f, argv,   key, i, n) {
+	key = fact_key[f]
+	i = index(key, SUBSEP)
+	n = 0
+	while (i) {
+		key = substr(key, i + 1)
+		i = index(key, SUBSEP)
+		argv[++n] = i ? substr(key, 1, i - 1) : key
+	}
+	return n
 }
 
 # ---------------------------------------------------------------- checks ---
@@ -3341,9 +3400,10 @@ function var_display(r, s) {
 
 # --------------------------------------------------------- static checks ---
 #
-# A declared column holds only values of its base type (tuple_add() sees to
-# it), so a constant of another type written there, or a variable that two
-# declared columns of different base types must both hold, can never match.
+# A declared column holds only values of its base type (load_facts() and
+# tuple_add() see to it), so a constant of another type written there, or a
+# variable that two declared columns of different base types must both hold,
+# can never match.
 # Under not or != such a constant makes the literal always true instead,
 # and inside an aggregate's braces it leaves the group empty, which the
 # aggregate accepts: both only warnings.  Only declared columns give a type: no

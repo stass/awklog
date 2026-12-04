@@ -1,5 +1,5 @@
-% -T: facts are checked in source order, so an ill-typed fact is reported
-% before a later fact of an undeclared relation.
+% -T: facts are checked in source order, so an ill-typed fact is listed
+% before a later fact of an undeclared relation stops the run.
 #decl size(node: symbol, n: integer).
 size(a, 4).
 size(b, two).

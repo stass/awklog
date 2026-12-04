@@ -1,0 +1,6 @@
+% A fact refused for its value still states a row for its key, so "one per"
+% reports that fact alone and not also a missing row for the key.
+#decl student(s: symbol).
+#decl grade(s: student, score: 0..100) one per s.
+student(bob).
+grade(bob, 101).

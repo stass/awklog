@@ -505,9 +505,15 @@ Under `-T` a stated relation that nothing reads is reported too (see
 place of the queries' output (see [Output formats](#output-formats)).
 
 **When a row is stored**, every value must have its column's type, and an
-integer in an interval column must lie within the interval. A fact that breaks this stops the run
-at that fact, before evaluation; a row a rule derives stops it at the rule,
-like a failed evaluation. This holds for any value a head stores: an
+integer in an interval column must lie within the interval. A fact that
+breaks this is bad data: it is reported at the fact and not stored, every
+such fact is reported, in source order, and the run stops before
+evaluation, once the checks due before stratum 0 (below) have reported the
+violations among the facts that remain. Those checks do not see a fact left
+out, so a row naming a value that only it held, in a column typed by its
+relation, is reported too. A row a rule derives that breaks it
+is an error in the program, and stops the run at the rule like a failed
+evaluation. This holds for any value a head stores: an
 arithmetic result is an integer, a text function's result has the type the
 table above gives it, so `cat`'s is a string even when it spells a symbol
 or a number and `symbol`'s is a symbol, and an aggregate's result is an integer
@@ -899,8 +905,12 @@ rules.dl:1:1: error: unsafe rule: variable 'X' in the head of p/1 is not bound b
 <query>:1:8: syntax error: expected a term, found end of input
 ```
 
-The first error stops the run; there is no error recovery. A violated
-constraint is the exception, below. Usage errors
+An error in the program stops the run at the first one; there is no error
+recovery. Errors in the data are listed in full, and then the run stops
+with status 1: every fact that does not fit its declaration, every
+violation of a `#decl` due at a check point (see
+[The language](#the-language)), and every violated constraint (below).
+Usage errors
 carry no location: `awklog: unknown output format: json`,
 `awklog: notes.dl: cannot open`.
 
@@ -1281,7 +1291,9 @@ with the file and line number each came from. All the real work happens in
    `term_val[r, i, k]`, …), since POSIX awk has no nested arrays. Each variable
    becomes a small numbered slot, so evaluation never looks up a name.
 2. **Load facts** into the tuple store (below), once each declaration is
-   attached to the predicate of its name and arity.
+   attached to the predicate of its name and arity. A fact that does not
+   fit its declaration is reported and not stored, and loading goes on;
+   the run stops after the checks due before stratum 0.
 3. **Check safety.** For each rule, collect every variable that some positive
    literal binds. A comparison or negation over those alone that cannot fail
    is a filter the planner may place among the positive literals. Every
@@ -1342,14 +1354,16 @@ same, as defense in depth, so no string can forge another row's key. And
 numbers are written with `%d`, exact on every integer in range, rather than
 leaving the spelling to the host awk.
 
-**Declarations steer nothing.** The one function that stores a tuple checks
-a new row of a declared relation against its column types first, the static
+**Declarations steer nothing.** Loading checks each fact of a declared
+relation against its column types, the one function that stores a tuple
+checks a derived row the same way, the static
 checks read declared columns, and the domain and multiplicity checks run at
 check points between the strata; nothing that plans or evaluates reads a
 declaration, and `make lint` checks that only the store and functions named
 `decl_*` or `static_*` do, and that a `decl_*` function is called elsewhere
 only to parse a declaration, attach it, run a check point, report `-v`
-statistics, under `-T` require a fact's declaration, under `-E` write the
+statistics, check each fact against its declaration and under `-T`
+require one, under `-E` write the
 declared relations out, and, for the two
 warnings about predicates, ask whether a relation is declared and find the
 relations their checks read as domains. Each of these can only refuse or
