@@ -1,0 +1,6 @@
+% A symbol, an integer and the strings that spell them alike.  text quotes
+% every string, so the four rows read apart, as they would in source; csv
+% and tsv carry no type, so there the symbol and its string, and the integer
+% and its string, print alike.
+p(foo). p("foo"). p(42). p("42").
+p(X)?

@@ -1,5 +1,5 @@
-ann cs101 100 Programs
-bob cs101 0 Programs
+ann cs101 100 "Programs"
+bob cs101 0 "Programs"
 
 ann 2
 bob 1

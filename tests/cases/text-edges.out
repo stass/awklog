@@ -7,10 +7,10 @@ index_empty_needle 1
 index_first 2
 index_in_empty 0
 sub_after_end ""
-sub_before_start he
+sub_before_start "he"
 sub_huge ""
 sub_negative_length ""
 sub_of_empty ""
-sub_past_end lo
-sub_whole hello
+sub_past_end "lo"
+sub_whole "hello"
 sub_zero_length ""

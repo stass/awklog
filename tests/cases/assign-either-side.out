@@ -8,6 +8,6 @@ ann 30
 bob 41
 
 ann person
-ann member
+ann "member"
 bob person
-bob member
+bob "member"

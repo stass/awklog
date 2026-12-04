@@ -2,27 +2,27 @@ a a_b
 a_b ab
 ab b
 b ""
-"" Z
-Z a
-a a[
-a[ a\
-a\ a]
-a] ab
-ab b
-b Ã©
-Ã© ÿ
+"" "Z"
+"Z" "a"
+"a" "a["
+"a[" "a\\"
+"a\\" "a]"
+"a]" "ab"
+"ab" "b"
+"b" "Ã©"
+"Ã©" "ÿ"
 
 a
 a_b
 ab
 b
 ""
-Z
-a
-a[
-a\
-a]
-ab
-b
-Ã©
-ÿ
+"Z"
+"a"
+"a["
+"a\\"
+"a]"
+"ab"
+"b"
+"Ã©"
+"ÿ"

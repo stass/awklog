@@ -2280,16 +2280,8 @@ function decl_conform(d, n, argv, r,   k, v, base, x, why) {
 function decl_row_text(d, n, argv,   text, k) {
 	text = decl_name[d] "("
 	for (k = 1; k <= n; k++)
-		text = text (k > 1 ? ", " : "") decl_value_text(argv[k])
+		text = text (k > 1 ? ", " : "") format_value(argv[k])
 	return text ")"
-}
-
-# A row's value as a diagnostic quotes it: a string always in quotes, so
-# that it reads apart from a symbol.
-function decl_value_text(v) {
-	if (substr(v, 1, 1) == "q")
-		return text_quote(value_decode(substr(v, 3)))
-	return format_value(v)
 }
 
 function decl_base_noun(base) {
@@ -2488,7 +2480,7 @@ function decl_members(d, report,   p, n, i, t, k, bad) {
 		for (k = 1; k <= decl_arity[d]; k++)
 			if (!decl_member(d, k, tuple_arg[t, k]))
 				decl_report(d, decl_tuple_text(d, t) ": " \
-					decl_value_text(tuple_arg[t, k]) \
+					format_value(tuple_arg[t, k]) \
 					" is not a value of " decl_col_dom[d, k] \
 					" (column " decl_col_name[d, k] ")")
 	}
@@ -2634,7 +2626,7 @@ function decl_key_text(d, j, row,   text, sep, k) {
 	for (k = 1; k <= decl_arity[d]; k++) {
 		if (substr(decl_mul_mask[d, j], k, 1) != "1")
 			continue
-		text = text sep decl_col_name[d, k] "=" decl_value_text(row[k])
+		text = text sep decl_col_name[d, k] "=" format_value(row[k])
 		sep = ", "
 	}
 	return text
@@ -2673,7 +2665,7 @@ function decl_some(d, j, report,   p, k, e, n, i, v, previous, argv,
 		missing++
 		if (report)
 			decl_report(d, decl_name[d] ": no row for " \
-				decl_col_name[d, k] "=" decl_value_text(v) \
+				decl_col_name[d, k] "=" format_value(v) \
 				" (" decl_mul_text[d, j] ")")
 	}
 	sort_clear()
@@ -2718,7 +2710,7 @@ function decl_constant_check(i,   e, v, msg) {
 		return
 	if (decl_const_how[i] == "head")
 		die(decl_const_where[i], "error: the rule derives " \
-			decl_const_head[i] ", but " decl_value_text(v) \
+			decl_const_head[i] ", but " format_value(v) \
 			" is not a value of " decl_name[e] " (" \
 			decl_const_column[i] ")")
 	msg = "the " value_noun(v) " can never match " decl_const_column[i] \
@@ -3375,7 +3367,7 @@ function static_head_text(r,   d, k, text) {
 		if (rule_head_kind[r, k] == 1)
 			text = text var_display(r, rule_head_val[r, k])
 		else
-			text = text decl_value_text(rule_head_val[r, k])
+			text = text format_value(rule_head_val[r, k])
 	}
 	return text ")"
 }
@@ -5113,9 +5105,9 @@ function key_cmp(rank_a, x, rank_b, y) {
 #
 # Three formats, one column at a time.  README.md documents them as stable.
 #
-#	text	symbols and numbers bare, a string bare unless it is empty or
-#		carries whitespace or a quote, in which case it is quoted with
-#		the escapes of the source language, so it reads back.
+#	text	symbols and numbers bare, a string always quoted with the
+#		escapes of the source language, so it reads back as source
+#		with its type.
 #	csv	RFC 4180: a quote is doubled, and a field is quoted when it
 #		holds a comma, a quote, CR or LF, or has a leading or trailing
 #		space.
@@ -5123,9 +5115,8 @@ function key_cmp(rank_a, x, rank_b, y) {
 #		\\, \t, \n and \r, so every row is one line and every column
 #		one field.
 #
-# All three drop the type tag: none spells the symbol foo apart from the
-# string "foo", since text quotes a string only when its contents force it.
-# Only the relation dump keeps types, and it is not an output format.
+# csv and tsv drop the type: neither spells the symbol foo apart from the
+# string "foo", nor 42 apart from "42".  text keeps it, as source does.
 
 function format_field(v) {
 	if (opt_format == "csv")
@@ -5135,11 +5126,12 @@ function format_field(v) {
 	return format_value(v)
 }
 
-# The text spelling of an encoded value, also what a diagnostic quotes back.
-function format_value(v,   kind, text) {
-	kind = substr(v, 1, 1)
+# The text spelling of an encoded value, also what a diagnostic quotes back:
+# a string always in quotes, so that it reads apart from a symbol or an
+# integer.
+function format_value(v,   text) {
 	text = value_decode(substr(v, 3))
-	if (kind == "q" && text_needs_quote(text))
+	if (substr(v, 1, 1) == "q")
 		return text_quote(text)
 	return text
 }
@@ -5162,11 +5154,6 @@ function value_decode(s,   out, i, c) {
 		out = out (c == "S" ? SUBSEP : c)
 	}
 	return out
-}
-
-function text_needs_quote(s) {
-	return s == "" || index(s, " ") || index(s, "\t") || index(s, "\n") ||
-		index(s, "\r") || index(s, "\"")
 }
 
 function text_quote(s) {

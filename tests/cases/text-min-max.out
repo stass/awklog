@@ -1,9 +1,9 @@
 hi_int -3
-hi_mixed a
-hi_text apple
+hi_mixed "a"
+hi_text "apple"
 lo_int 9
 lo_mixed 99999
-lo_text apple
+lo_text "apple"
 same 7
 
 ann 75

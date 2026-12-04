@@ -781,10 +781,11 @@ use `-s` wherever it matters.
 These formats are stable, and the rules below are their specification:
 
 - **text** (default). Columns are separated by one space. Symbols and integers
-  are printed as they are. A string is printed bare unless it is empty or
-  contains a space, tab, newline, carriage return or double quote. In that
-  case it is printed in double quotes, with the same escapes as the source
-  language, so it can be read back.
+  are printed as they are. A string is always printed in double quotes, with
+  the same escapes as the source language, so every value reads exactly as it
+  would be written in a program and reads back with its type: the symbol
+  `foo` prints as `foo`, the string `"foo"` as `"foo"`, the integer `42` as
+  `42` and the string `"42"` as `"42"`.
 - **csv** (RFC 4180). Columns are separated by commas. A field is quoted when
   it contains a comma, double quote, CR or LF, or begins or ends with a space.
   Inside quotes, a double quote is doubled. Nothing else is escaped.
@@ -793,10 +794,10 @@ These formats are stable, and the rules below are their specification:
   and `\r`, so every row is exactly one line and every column exactly one
   field.
 
-In all three, a value is printed without its type, so the symbol `foo` and
-the string `"foo"` look alike, and a query can print two rows that look
-identical but are distinct. (text still tells them apart when a string needs
-quoting.)
+csv and tsv print a value without its type, so the symbol `foo` and the
+string `"foo"` look alike there, as do the integer `42` and the string
+`"42"`, and a query can print two rows that look identical but are distinct.
+text never does.
 
 **`-s`** sorts each query's rows by their values, not by their printed text.
 Rows compare column by column, from the first, and values compare by the
@@ -816,8 +817,8 @@ directly refuses an awk that would collate.
 [The language](#the-language)) in place of the queries' rows, as rows of
 the chosen format, so another program can read the relations without
 parsing Datalog. The export carries names, column names and values but not
-column types: those stay in the `#decl` source, and a symbol and a string
-print alike, as in every output format. Each declared relation, in the
+column types: those stay in the `#decl` source, and in csv and tsv a symbol
+and a string print alike. Each declared relation, in the
 order of the declarations, is one block. A block is:
 
 1. a two-column row: the relation's name and arity, `employee/2`, and its
@@ -915,7 +916,7 @@ messages, which quote option values and file names, show each such byte,
 newline included, as `?`:
 
 ```text
-notes\x1b[7m.dl:6:1: error: constraint violated: X=caf\xc3\xa9
+notes\x1b[7m.dl:6:1: error: constraint violated: X="caf\xc3\xa9"
 awklog: unknown output format: ?[31m
 ```
 
@@ -958,7 +959,7 @@ no named variables says only that it is violated. A labelled constraint has
 its label after the word `constraint`, and its location is the label's:
 
 ```text
-checks.dl:12:1: error: constraint violated: X=planner, S=blocked
+checks.dl:12:1: error: constraint violated: X=planner, S="blocked"
 checks.dl:12:1: error: constraint violated: X=storage, S="on hold"
 checks.dl:15:1: error: constraint violated
 checks.dl:17:1: error: constraint has_lead violated: T=deploy
