@@ -1,0 +1,3 @@
+% -d and -E each ask for the whole of standard output.
+#decl edge(from: symbol, to: symbol).
+edge(a, b).

@@ -58,6 +58,10 @@ END {
 		output_write()
 	} else if (!complete)
 		exit_code = 1
+	else if (opt_schema && !opt_dump) {
+		decl_schema()
+		output_write()
+	}
 	if (opt_verbose)
 		print_stats()
 	exit exit_code
@@ -114,6 +118,7 @@ function init(   code, n, x, y) {
 	opt_scan = opt_flag(awklog_scan, "scan")
 	opt_typed = opt_flag(awklog_typed, "typed")
 	opt_export = opt_flag(awklog_export, "export")
+	opt_schema = opt_flag(awklog_schema, "schema")
 	opt_verbose = opt_num(awklog_verbose, "AWKLOG_VERBOSE", 0)
 	# Undocumented, and deliberately absent from the wrapper: the test
 	# harness sets it to have every relation printed after evaluation, so
@@ -131,6 +136,18 @@ function init(   code, n, x, y) {
 		usage_error("unknown output format: " opt_format)
 	if (opt_mode != "semi" && opt_mode != "naive")
 		usage_error("unknown evaluation mode: " opt_mode)
+	# -d writes nothing but the schema, so an option that asks for no
+	# output or a query's rows contradicts it, and so does -E, which
+	# writes nothing but the export.  It evaluates nothing: past these
+	# checks it is -c that also writes the schema.
+	if (opt_schema && opt_export)
+		usage_error("-d (schema) cannot be used with -E (export)")
+	if (opt_schema && opt_quiet)
+		usage_error("-d (schema) cannot be used with -n (quiet)")
+	if (opt_schema && opt_query != "")
+		usage_error("-d (schema) cannot be used with -q (query)")
+	if (opt_schema)
+		opt_check = 1
 	# -E is the whole of standard output, so an option that asks for no
 	# evaluation, no output or a query's rows contradicts it.  -s is
 	# implied, as the export is always sorted.
@@ -2460,7 +2477,8 @@ function expect(kind, what) {
 #	decl_mul_mask[d, j]	the columns after its per, as a projection mask
 #	decl_mul_col[d, j]	the column of "some per c" or "one per c"
 #	decl_mul_text[d, j]	the clause as messages quote it
-#	decl_distinct[d]	set when its clauses include distinct
+#	decl_distinct[d]	set when its clauses include distinct, to the
+#				number of multiplicity clauses before it
 #	decl_stated[key]	the first fact to state the row of that key,
 #				for each stated row of a distinct relation
 
@@ -2543,7 +2561,7 @@ function decl_parse_clause(d, what, every,   where, j, n, text) {
 		if (lex_peek() == "IDENT" && pk_text == "per")
 			die(where, "error: distinct takes no per: it is about " \
 				"whole rows")
-		decl_distinct[d] = 1
+		decl_distinct[d] = decl_mul_n[d]
 		return
 	}
 	j = ++decl_mul_n[d]
@@ -3158,6 +3176,60 @@ function decl_export(   d, p, n, i, k, names) {
 			    decl_arity[d]))
 		sort_clear()
 	}
+}
+
+# -d: each declaration in source order as a relation line, then a line for
+# each column by position and one for each clause in source order.  Every
+# field is a word, an integer or an interval, so none needs quoting in any
+# format; the fields are separated by a comma under -F csv and by a tab
+# otherwise, so that the text a shell script reads splits the same way as
+# tsv.  The lines go through output_add(), so they count towards -L.
+function decl_schema(   d, j, k, sep) {
+	sep = opt_format == "csv" ? "," : "\t"
+	for (d = 1; d <= decl_n; d++) {
+		limit_at(decl_where[d], " while writing the schema; the " \
+		    "schema needs a larger ")
+		output_add("relation" sep decl_name[d] sep decl_arity[d])
+		for (k = 1; k <= decl_arity[d]; k++)
+			output_add("column" sep decl_name[d] sep k sep \
+			    decl_col_name[d, k] sep decl_schema_type(d, k) sep \
+			    decl_schema_base(decl_col_base[d, k]))
+		for (j = 0; j <= decl_mul_n[d]; j++) {
+			if (j > 0)
+				decl_schema_clause(d, j, sep)
+			if ((d in decl_distinct) && decl_distinct[d] == j)
+				output_add("clause" sep decl_name[d] sep \
+				    "distinct")
+		}
+	}
+}
+
+# The type column k of declaration d is written with, as -d writes it.
+function decl_schema_type(d, k) {
+	if (((d, k) in decl_col_dom))
+		return decl_col_dom[d, k]
+	if (((d, k) in decl_col_ranged))
+		return number_text(decl_col_lo[d, k]) ".." \
+		    number_text(decl_col_hi[d, k])
+	return decl_schema_base(decl_col_base[d, k])
+}
+
+function decl_schema_base(base) {
+	if (base == "n")
+		return "integer"
+	if (base == "s")
+		return "symbol"
+	return "string"
+}
+
+# Multiplicity clause j of declaration d as a -d line: its word, then the
+# columns after its per in column order.
+function decl_schema_clause(d, j, sep,   line, k) {
+	line = "clause" sep decl_name[d] sep decl_mul_word[d, j]
+	for (k = 1; k <= decl_arity[d]; k++)
+		if (substr(decl_mul_mask[d, j], k, 1) == "1")
+			line = line sep decl_col_name[d, k]
+	output_add(line)
 }
 
 # The first line of declaration d's -E block, for a relation of n rows.

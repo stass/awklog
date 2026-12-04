@@ -1,0 +1,3 @@
+% -n asks for no output and -d for nothing but the schema.
+#decl edge(from: symbol, to: symbol).
+edge(a, b).

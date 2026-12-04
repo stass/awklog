@@ -1,0 +1,4 @@
+relation	edge	2
+column	edge	1	from	symbol	symbol
+column	edge	2	to	symbol	symbol
+clause	edge	lone	from

@@ -89,8 +89,9 @@ export AWKLOG_AWK
 # awklog.awk without it, so a stray AWKLOG_QUIET in the caller's shell would
 # otherwise silence that case's output.
 unset AWKLOG_CELLS AWKLOG_CHECK AWKLOG_DUMP AWKLOG_EXPORT AWKLOG_FORMAT \
-	AWKLOG_MODE AWKLOG_QUERY AWKLOG_QUIET AWKLOG_SCAN AWKLOG_SORT \
-	AWKLOG_STDERR AWKLOG_STEPS AWKLOG_TYPED AWKLOG_VERBOSE AWKLOG_WERROR
+	AWKLOG_MODE AWKLOG_QUERY AWKLOG_QUIET AWKLOG_SCAN AWKLOG_SCHEMA \
+	AWKLOG_SORT AWKLOG_STDERR AWKLOG_STEPS AWKLOG_TYPED AWKLOG_VERBOSE \
+	AWKLOG_WERROR
 
 if [ ! -x "$AWKLOG" ]; then
 	echo "run.sh: $AWKLOG is not executable" >&2
@@ -442,12 +443,14 @@ diff_case() {
 	# A run that succeeded has a model; an empty dump means the hook, not
 	# the engines, has stopped working.  -c never evaluates, so it has
 	# nothing to dump and is not asked to -- awklog_check=1 is its spelling
-	# in a direct case -- and a case that declares NAME.nodump has no
-	# relations to begin with.
+	# in a direct case -- nor does -d (awklog_schema=1), which checks as -c
+	# does and, like -E, writes nothing under the dump, and a case that
+	# declares NAME.nodump has no relations to begin with.
 	if [ "$semi_status" -eq 0 ] && [ ! -f "$name.nodump" ] &&
 	   ! grep -q . "$tmp/dump.semi"; then
 		case " $args " in
-		*" -c "*|*" awklog_check=1 "*)	;;
+		*" -c "*|*" awklog_check=1 "*|*" -d "*|*" awklog_schema=1 "*)
+			;;
 		*)	report_fail "$base" "$awkcmd" "naive/semi" \
 				"exited 0 but dumped no relations"
 			return 1 ;;

@@ -1,0 +1,5 @@
+% -d reads, checks and loads as -c does, so a program -c refuses writes no
+% schema.
+#decl grade(student: symbol, score: integer).
+grade(ann, 90).
+grade(bob, ninety).

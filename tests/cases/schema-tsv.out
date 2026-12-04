@@ -1,0 +1,8 @@
+relation	unit	1
+column	unit	1	name	symbol	symbol
+relation	reading	3
+column	reading	1	sensor	symbol	symbol
+column	reading	2	unit	unit	symbol
+column	reading	3	value	0..15	integer
+clause	reading	distinct
+clause	reading	lone	sensor	unit

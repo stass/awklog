@@ -1,0 +1,5 @@
+% The schema's lines count towards -L like query rows, and a limit crossed
+% while writing them names the declaration being written.
+#decl edge(from: symbol, to: symbol) lone per from.
+#decl path(from: symbol, to: symbol).
+edge(a, b).

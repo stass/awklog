@@ -1,0 +1,19 @@
+relation	kind	1
+column	kind	1	name	symbol	symbol
+relation	device	2
+column	device	1	name	kind	symbol
+column	device	2	label	string	string
+relation	register	4
+column	register	1	id	symbol	symbol
+column	register	2	dev	device	symbol
+column	register	3	address	integer	integer
+column	register	4	width	-8..32	integer
+clause	register	one	dev
+clause	register	lone	id	width
+clause	register	distinct
+clause	register	lone
+relation	ready	0
+clause	ready	some
+relation	slot	1
+column	slot	1	dev	device	symbol
+clause	slot	some	dev

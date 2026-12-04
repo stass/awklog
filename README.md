@@ -64,10 +64,11 @@ install under any prefix finds its own interpreter.
 ## Usage
 
 ```text
-usage: awklog [-EITWcnsv] [-D mode] [-F format] [-L cells] [-q query]
+usage: awklog [-EITWcdnsv] [-D mode] [-F format] [-L cells] [-q query]
               [-S steps] [file ...]
 
   -c          check the program only; do not evaluate or print results
+  -d          write the declarations' schema instead of query rows
   -D mode     evaluation engine: semi (default) or naive
   -E          write every declared relation instead of query rows
   -F format   output format: text (default), csv or tsv
@@ -676,6 +677,11 @@ Under `-T` a stated relation that nothing reads is reported too (see
 **`-E`** writes every declared relation, its column names and its rows, in
 place of the queries' output (see [Output formats](#output-formats)).
 
+**`-d`** writes the declarations themselves, their columns, types and
+clauses, in place of the queries' output and without evaluating anything
+(see [Output formats](#output-formats)), so a loader can learn the types
+from the program without parsing `#decl`.
+
 **When a row is stored**, every value must have its column's type, and an
 integer in an interval column must lie within the interval. A fact that
 breaks this is bad data: it is reported at the fact and not stored, every
@@ -793,7 +799,7 @@ is checked against; under `-E` every declared relation is read, since the
 export writes it. Under `-W` those warnings are errors, so there deleting
 a declaration can stop a run that passed. Under `-E` a declaration also
 chooses what is written: deleting one removes its relation from the
-export. `-v` counts declarations and
+export, and under `-d` it is what is written. `-v` counts declarations and
 `-v -v` marks each declared predicate.
 
 ## Semantics
@@ -1094,6 +1100,50 @@ Each block in csv or tsv is a header and its rows after one extra first
 line, so a spreadsheet or a database's bulk loader takes it once that line
 is cut off.
 
+**`-d`** writes the program's declarations in place of the queries' rows:
+the schema a loader needs, with no data files. It evaluates nothing: it
+reads, checks and loads the program as `-c` does, so a program that fails
+`-c` writes no schema, and the queries do not run. Each declaration, in the
+order of the declarations, is a `relation` line, followed by a `column` line
+for each of its columns, in order, and a `clause` line for each of its
+clauses, in the order they are written:
+
+- `relation NAME ARITY`;
+- `column NAME POSITION COLUMN TYPE BASE`, where `POSITION` counts from 1,
+  `TYPE` is the column's type as declared (`integer`, `symbol`, `string`,
+  an interval `LO..HI` written in decimal whatever base the source used, or
+  the name of the relation that is its domain), and `BASE` is `integer`,
+  `symbol` or `string`, the type its values carry, which for a domain is
+  the domain's own base, followed through a domain over a domain;
+- `clause NAME WORD [COLUMN ...]`, where `WORD` is `lone`, `one`, `some` or
+  `distinct` and the columns are those after its `per`, in column order,
+  not the order the `per` lists them in; a clause without `per` and
+  `distinct` have none.
+
+The fields are separated by a tab under `-F text` and `-F tsv`, and by a
+comma under `-F csv`. No field ever needs quoting or escaping, since each is
+a word, an integer or an interval, so the three formats differ only in the
+separator. A program with no declarations writes nothing. The lines count
+toward `-L` like query rows. `-c` changes nothing under `-d`, and `-d` with
+`-E`, `-n` or `-q` is a usage error.
+
+```text
+$ cat devices.dl
+#decl device(name: symbol).
+#decl register(id: symbol, dev: device, width: 1..0x20)
+	one per dev, lone per (width, id), distinct.
+$ awklog -d -F csv devices.dl
+relation,device,1
+column,device,1,name,symbol,symbol
+relation,register,3
+column,register,1,id,symbol,symbol
+column,register,2,dev,device,symbol
+column,register,3,width,1..32,integer
+clause,register,one,dev
+clause,register,lone,id,width
+clause,register,distinct
+```
+
 ## Diagnostics and exit status
 
 Errors and warnings go to standard error as `file:line:column: message`. A
@@ -1127,14 +1177,15 @@ due at a check point (see [The language](#the-language)), and every violated
 constraint (below). Usage errors carry no location: `awklog: unknown output
 format: json`, `awklog: notes.dl: cannot open`.
 
-**Standard output is all or nothing.** Query rows, and the export of `-E`,
-are held back until the last query has run, and a run that stops with an
-error, a failed evaluation or a violated constraint writes no row at all,
-not even those of the queries that ran before the failure. The exit status
-is the signal to read: an empty standard output is also what a query with
-no rows produces, so a pipeline that consumes awklog's output should check
-its status, with `set -o pipefail` or its equivalent, rather than take
-empty output for an empty answer.
+**Standard output is all or nothing.** Query rows and the export of `-E` are
+held back until the last query has run, and the schema of `-d` until the
+checks `-c` runs have passed. A run that stops with an error, a failed
+evaluation or a violated constraint writes no row at all, not even those of
+the queries that ran before the failure. The exit status is the signal to
+read: an empty standard output is also what a query with no rows produces,
+so a pipeline that consumes awklog's output should check its status, with
+`set -o pipefail` or its equivalent, rather than take empty output for an
+empty answer.
 
 A program file that holds a NUL byte anywhere, comments included, is refused
 by the wrapper before awk runs, with status 1 and the first NUL's line and
@@ -1232,7 +1283,7 @@ prices.dl:9:18: error: operand of '*' is the symbol foo
 |---|---|
 | 0 | success, including a run that printed warnings without `-W` |
 | 1 | an error in the program or a query: syntax, safety or stratification; a violated constraint; a failed evaluation or a row a declaration refuses; a crossed [limit](#limits); with `-W`, also any warning |
-| 2 | a usage error: an unknown option, format or mode, `-E` with `-c`, `-n` or `-q`, a limit that is not a number in its range, a locale that changes how awk counts or orders text, or maps case for a program that calls `upper` or `lower`, or an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
+| 2 | a usage error: an unknown option, format or mode, `-E` with `-c`, `-n` or `-q`, `-d` with `-E`, `-n` or `-q`, a limit that is not a number in its range, a locale that changes how awk counts or orders text, or maps case for a program that calls `upper` or `lower`, or an on/off switch other than 0 or 1 when `awklog.awk` runs directly, a file operand that is missing, unreadable or a directory, or `awklog.awk` not found |
 
 ## Running awklog.awk directly
 
@@ -1247,7 +1298,7 @@ Every option has an `awklog_*` variable: `awklog_query` (several queries
 separated by newlines), `awklog_format`, `awklog_mode`, `awklog_sort`,
 `awklog_quiet`, `awklog_check`, `awklog_scan` (`-I`), `awklog_cells` (`-L`),
 `awklog_steps` (`-S`), `awklog_typed` (`-T`), `awklog_export` (`-E`),
-`awklog_verbose` and `awklog_werror`. Each can also be given as an
+`awklog_schema` (`-d`), `awklog_verbose` and `awklog_werror`. Each can also be given as an
 `AWKLOG_*` environment variable, which is how the wrapper passes them. The
 environment is used because `awk -v` interprets backslash escapes in its
 value and would corrupt a query holding a `\n` inside a string. When both
@@ -1344,9 +1395,8 @@ declaration being checked:
 staff.dl:2:1: error: more than 2097152 cells while checking declarations; the checks need a larger -L
 ```
 
-The lines `-E` writes are charged as query rows are, and a crossing while
-writing them is located at the declaration whose relation is being
-written:
+The lines `-E` and `-d` write are charged as query rows are, and a
+crossing while writing them is located at the declaration being written:
 
 ```text
 staff.dl:2:1: error: more than 2097152 cells while writing the export; the export needs a larger -L
@@ -1566,7 +1616,9 @@ with the file and line number each came from. All the real work happens in
    since POSIX awk has no sort function. The rows go to a buffer, which is
    written to standard output only once the last query has run without
    failure. Under `-E` the queries' rows are dropped, and the declared
-   relations go to the same buffer once the queries are done. One function
+   relations go to the same buffer once the queries are done. Under `-d`
+   nothing is evaluated, and the declarations go to the buffer once the
+   checks `-c` runs have passed. One function
    writes standard output, and `make lint` checks that nothing else does.
 
 **Values and tuples.** Every constant is stored with a type tag: `s:foo` for
@@ -1586,23 +1638,24 @@ each fact whose arguments are named has its row put in its declaration's
 column order, before anything else reads the fact. Loading checks each fact
 of a declared relation against its column types, the one function that
 stores a tuple checks a derived row the same way, the static checks read
-declared columns, and the domain and multiplicity checks run at check points
-between the strata; nothing that plans or evaluates reads a declaration, and
-`make lint` checks that only the store and functions named `decl_*` or
-`static_*` do, and that a `decl_*` function is called elsewhere only to
-parse a declaration, order the named facts, attach the declarations, run a
-check point, report `-v` statistics, check each fact against its declaration
-and under `-T` require one, under `-E` write the declared relations out,
-and, for the two warnings about predicates, ask whether a relation is
-declared and find the relations their checks read as domains. Each of these
-but the ordering can only refuse or report, and the ordering states the row
-the names give or stops the run, so deleting a declaration never changes the
-rows a run computes: the run computes the same rows or, where a fact names
-its arguments, stops. Renaming or reordering a declaration's columns changes
-which row a named fact states, which is what naming them means. Deleting one
-can remove the declaration's own errors and add others: under `-T` deleting
-a stated relation's declaration is an error of its own; deleting the
-declaration of a relation with no facts and no rules brings back its
+declared columns, and the domain and multiplicity checks run at check
+points between the strata; nothing that plans or evaluates reads a
+declaration, and `make lint` checks that only the store and functions named
+`decl_*` or `static_*` do, and that a `decl_*` function is called elsewhere
+only to parse a declaration, order the named facts, attach the
+declarations, run a check point, report `-v` statistics, check each fact
+against its declaration and under `-T` require one, under `-E` write the
+declared relations out, under `-d` write the declarations out, and, for the
+two warnings about predicates, ask whether a relation is declared and find
+the relations their checks read as domains. Each of these but the ordering
+can only refuse or report, and the ordering states the row the names give
+or stops the run, so deleting a declaration never changes the rows a run
+computes: the run computes the same rows or, where a fact names its
+arguments, stops. Renaming or reordering a declaration's columns changes
+which row a named fact states, which is what naming them means. Deleting
+one can remove the declaration's own errors and add others: under `-T`
+deleting a stated relation's declaration is an error of its own; deleting
+the declaration of a relation with no facts and no rules brings back its
 undefined-predicate warning; and deleting the one declaration whose checks
 read a relation as a domain leaves that relation unread, so it may draw an
 unused-predicate warning. Under `-W` those warnings are errors. A row's

@@ -1,0 +1,14 @@
+% -d writes each declaration in source order, then its columns by position,
+% then its clauses in source order, one tab-separated line each, and
+% evaluates nothing: the query prints no row.  A domain over a domain is
+% followed to its base, an interval is written in decimal, the columns after
+% a per are in declaration order, and a relation without columns has only
+% its relation line and its clauses.
+#decl kind(name: symbol).
+#decl device(name: kind, label: string).
+#decl register(id: symbol, dev: device, address: integer, width: -8..0x20)
+	one per dev, lone per (width, id), distinct, lone.
+#decl ready some.
+#decl slot(dev: device) some per dev.
+ready.
+register(X, D, A, W)?

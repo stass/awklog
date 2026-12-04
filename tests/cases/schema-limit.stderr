@@ -1,0 +1,1 @@
+schema-limit.dl:4:1: error: more than 8 cells while writing the schema; the schema needs a larger -L

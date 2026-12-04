@@ -1,0 +1,4 @@
+% A program without declarations writes no schema, and -d evaluates
+% nothing, so the query prints no row.
+edge(a, b).
+edge(X, Y)?

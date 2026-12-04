@@ -1,0 +1,1 @@
+schema-fails.dl:5:1: error: grade(bob, ninety): column score holds integers, not the symbol ninety

@@ -1,0 +1,4 @@
+% A direct run refuses awklog_schema with awklog_export, as the wrapper
+% refuses -d with -E.
+#decl edge(from: symbol, to: symbol).
+edge(a, b).

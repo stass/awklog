@@ -1,0 +1,5 @@
+% -d -F tsv separates the fields with tabs, as text does.  A distinct
+% written first comes first.
+#decl unit(name: symbol).
+#decl reading(sensor: symbol, unit: unit, value: 0..0b1111)
+	distinct, lone per (unit, sensor).

@@ -1,0 +1,4 @@
+% awklog_schema=1 is -d for a direct run.
+#decl edge(from: symbol, to: symbol).
+edge(a, b).
+edge(X, Y)?
