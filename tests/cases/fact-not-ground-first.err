@@ -1,0 +1,1 @@
+fact-not-ground-first.dl:4:1: error: a fact must be ground: edge/2 contains variable 'X'

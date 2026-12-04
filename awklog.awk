@@ -240,6 +240,8 @@ function init(   code) {
 	pred_n = 0
 	tuple_n = 0
 	rule_n = 0
+	fact_n = 0
+	stated_n = 0
 	query_n = 0
 	constraint_n = 0
 	expr_count = 0
@@ -875,7 +877,7 @@ function predicate_get(name, arity,   key) {
 	pred_name[pred_n] = name
 	pred_arity[pred_n] = arity
 	# Seeded because every relation scan reads it and reading an absent
-	# element would create it anyway.  pred_has_fact and pred_has_rule are
+	# element would create it anyway.  pred_first_fact and pred_has_rule are
 	# deliberately left absent instead: seeding them would make
 	# (p in pred_has_rule) true for every predicate, and that test is how
 	# the checker and the delta loop ask whether a predicate is defined.
@@ -981,12 +983,12 @@ function tuple_key(p, n, argv,   key, k) {
 # holds; the other arrays hold the same row again under its id.
 #
 # A new row of a declared relation must conform to its declaration first;
-# r is the fact or rule that stated or derived it, where a refusal ends the
-# run.  Only a new row is checked, since a row already stored was checked
-# when it was stored.  So the check runs once per stored row, whichever
-# engine derives it and however often, and its work, one test per column,
-# is a fixed share of the row that grow() charges below; it is not charged
-# again.
+# r is the rule that derived it, or -f for fact f that stated it (see
+# statement_where()), where a refusal ends the run.  Only a new row is
+# checked, since a row already stored was checked when it was stored.  So
+# the check runs once per stored row, whichever engine derives it and
+# however often, and its work, one test per column, is a fixed share of the
+# row that grow() charges below; it is not charged again.
 function tuple_add(p, n, argv, r,   key, t, k, j) {
 	key = tuple_key(p, n, argv)
 	if (key in tuple_exists) {
@@ -1077,8 +1079,8 @@ function limit_die(what, flag,   r, where) {
 	if (flag == "-S" && step_rule > 0)
 		r = step_rule
 	where = ""
-	if (r > 0)
-		where = source_where(rule_line[r], rule_col[r])
+	if (r != 0)
+		where = statement_where(r)
 	if (charge_loading)
 		die(where, "error: " what " while loading facts; the facts " \
 			"need a larger " flag)
@@ -1088,8 +1090,9 @@ function limit_die(what, flag,   r, where) {
 		"needs " flag)
 }
 
-# Records what the run is doing, for limit_die(): rule r (0 for none) and
-# stratum s (-1 for none).  eval_rule() narrows the rule for steps.
+# Records what the run is doing, for limit_die(): rule r (-f for fact f, 0
+# for none) and stratum s (-1 for none).  eval_rule() narrows the rule for
+# steps.
 function charge_at(r, s) {
 	charge_rule = r
 	charge_stratum = s
@@ -1099,10 +1102,11 @@ function charge_at(r, s) {
 # ---------------------------------------------------------------- parser ---
 #
 # Recursive descent with one token of lookahead, and a second only to see
-# whether a statement starts with a label.  Facts, rules, queries and
-# constraints all become rules: a fact is a rule with an empty body, a query
-# is a rule whose synthetic head carries its named variables in order of
-# first appearance, and a constraint is a query whose rows are violations.
+# whether a statement starts with a label.  Rules, queries and constraints
+# all become rules: a query is a rule whose synthetic head carries its named
+# variables in order of first appearance, and a constraint is a query whose
+# rows are violations.  A fact is parsed as a rule too, then kept as a row's
+# key alone (fact_store()).
 # Parsed objects are integer ids into flat arrays -- rule_*[r],
 # rule_lit_*[r, i], term_*[r, i, k] -- rather than ASTs encoded as strings.
 #
@@ -1128,17 +1132,18 @@ function parse_program(query_only) {
 		parse_statement(query_only)
 }
 
-function parse_statement(query_only,   r) {
+function parse_statement(query_only,   r, fact) {
 	if (lex_peek() == "#decl") {
 		decl_parse(query_only)
 		return
 	}
 	r = rule_new(pk_ln, pk_col)
 	parse_label(r)
+	fact = 0
 	if (lex_peek() == ":-")
 		parse_constraint(r)
 	else
-		parse_headed(r)
+		fact = parse_headed(r)
 	if (rule_label[r] != "" && !rule_is_constraint[r])
 		die(source_where(rule_line[r], rule_col[r]),
 			"syntax error: a label names a constraint")
@@ -1155,11 +1160,9 @@ function parse_statement(query_only,   r) {
 	# this caller accepts: -q rejects a fact or a rule only after parsing
 	# the whole thing, and marking its predicate as defined on the way
 	# through would silence an undefined warning that belongs elsewhere.
-	if (rule_is_query[r])
-		return
-	if (rule_is_fact[r])
-		pred_has_fact[rule_head_pred[r]] = 1
-	else {
+	if (fact)
+		fact_store(r)
+	else if (!rule_is_query[r]) {
 		pred_has_rule[rule_head_pred[r]] = 1
 		stat_rules++
 	}
@@ -1185,7 +1188,8 @@ function parse_label(r) {
 }
 
 # A statement that starts with a literal: a fact, a rule or a query, told
-# apart by what follows the first literal.
+# apart by what follows the first literal.  Returns 1 for a fact, which the
+# caller moves out of the rule's slot.
 function parse_headed(r,   k, n) {
 	n = parse_literal(r, 1)
 	k = lex_peek()
@@ -1203,8 +1207,7 @@ function parse_headed(r,   k, n) {
 			die(source_where(rule_line[r], rule_col[r]),
 				"syntax error: a fact must be a positive atom")
 		rule_promote_head(r)
-		rule_body_n[r] = 0
-		rule_is_fact[r] = 1
+		return 1
 	} else if (k == "," || k == "?") {
 		while (lex_peek() == ",") {
 			lex_next()
@@ -1220,6 +1223,7 @@ function parse_headed(r,   k, n) {
 		die(source_where(pk_ln, pk_col), "syntax error: expected ':-', '.' " \
 			"or '?', found " token_desc(pk_kind, pk_text))
 	}
+	return 0
 }
 
 # constraint := [label] ":-" body "."
@@ -1275,7 +1279,6 @@ function rule_new(ln, col,   r) {
 	rule_head_arity[r] = 0
 	rule_body_n[r] = 0
 	rule_var_n[r] = 0
-	rule_is_fact[r] = 0
 	rule_is_query[r] = 0
 	rule_is_constraint[r] = 0
 	rule_fallible_n[r] = 0
@@ -1291,6 +1294,52 @@ function rule_promote_head(r,   k, n) {
 		rule_head_kind[r, k] = term_kind[r, 1, k]
 		rule_head_val[r, k] = term_val[r, 1, k]
 	}
+}
+
+# A fact is kept as one record, the key of the row it states and where it
+# stands, rather than as a rule: a program may state far more facts than it
+# has rules, and the dozens of entries a rule spreads over its arrays would
+# cost many times the row itself.  Its slot is handed back for the next
+# statement, which overwrites everything the fact wrote there; a ground atom
+# writes nothing into the arrays a rule tests with "in".  So a fact must be
+# ground here, where its variables are still known by name.
+#
+# The first fact of each predicate is noted too, in order, for the
+# diagnostics that point at where a relation is first stated:
+# pred_first_fact[p] is that fact, pred_rules_before[p] counts the rules
+# before it, and stated_pred[1..stated_n] lists the predicates by it.
+function fact_store(r,   p, n, k, name, argv) {
+	p = rule_head_pred[r]
+	n = rule_head_arity[r]
+	for (k = 1; k <= n; k++) {
+		if (rule_head_kind[r, k] == 1) {
+			name = rule_var_name[r, rule_head_val[r, k]]
+			if (name == "")
+				name = "_"
+			die(source_where(rule_line[r], rule_col[r]),
+				"error: a fact must be ground: " \
+				predicate_label(p) " contains variable '" name "'")
+		}
+		argv[k] = rule_head_val[r, k]
+	}
+	fact_n++
+	fact_key[fact_n] = tuple_key(p, n, argv)
+	fact_line[fact_n] = rule_line[r]
+	fact_col[fact_n] = rule_col[r]
+	rule_n--
+	if (!(p in pred_first_fact)) {
+		pred_first_fact[p] = fact_n
+		pred_rules_before[p] = rule_n
+		stated_pred[++stated_n] = p
+	}
+}
+
+# Where statement r stands: rule r, or fact -r for a negative r.  Facts are
+# not rules, so the stages that may be handling either pass a fact this way.
+function statement_where(r) {
+	if (r < 0)
+		return source_where(fact_line[-r], fact_col[-r])
+	return source_where(rule_line[r], rule_col[r])
 }
 
 # A query's columns are its named variables in order of first appearance;
@@ -2183,9 +2232,9 @@ function decl_resolve(   d, k, key, p) {
 # also derive it, so every stated value is typed.  A relation only rules
 # derive is a helper and needs none: its values come from rules over typed
 # ones.
-function decl_typed_fact(r, p) {
+function decl_typed_fact(f, p) {
 	if (!(p in decl_of))
-		die(source_where(rule_line[r], rule_col[r]), "error: " \
+		die(source_where(fact_line[f], fact_col[f]), "error: " \
 			predicate_label(p) " has no declaration, and -T " \
 			"requires one")
 }
@@ -2272,7 +2321,7 @@ function decl_conform(d, n, argv, r,   k, v, base, x, why) {
 					" (column " decl_col_name[d, k] ")"
 		}
 		if (why != "")
-			die(source_where(rule_line[r], rule_col[r]), "error: " \
+			die(statement_where(r), "error: " \
 				decl_row_text(d, n, argv) ": " why)
 	}
 }
@@ -2740,35 +2789,31 @@ function decl_mark(p) {
 
 # ---------------------------------------------------------- fact loading ---
 
-# A fact is a rule with an empty body and must be ground, so it is
-# stored directly instead of being evaluated.  Loading runs before the semantic
-# checks so that -c reports the relation sizes it would really evaluate over,
-# and so that a missing-variable diagnostic names the fact that carries it.
-function load_facts(   r, p, n, k, name, argv) {
+# A fact is ground, so its row is stored directly instead of being evaluated.
+# Loading runs before the semantic checks so that -c reports the relation
+# sizes it would really evaluate over.  The record holds the row's key: the
+# predicate, then each value, after a SUBSEP each.  The key is cut with
+# index() rather than split(), because BWK awk's split() on a one-character
+# separator also breaks at a newline, which a string value may hold.
+function load_facts(   f, p, n, i, key, argv) {
 	charge_loading = 1
-	for (r = 1; r <= rule_n; r++) {
-		if (!rule_is_fact[r])
-			continue
-		p = rule_head_pred[r]
-		n = rule_head_arity[r]
-		for (k = 1; k <= n; k++) {
-			if (rule_head_kind[r, k] == 1) {
-				name = rule_var_name[r, rule_head_val[r, k]]
-				if (name == "")
-					name = "_"
-				die(source_where(rule_line[r], rule_col[r]),
-					"error: a fact must be ground: " \
-					predicate_label(p) " contains variable '" name "'")
-			}
-			argv[k] = rule_head_val[r, k]
+	for (f = 1; f <= fact_n; f++) {
+		key = fact_key[f]
+		i = index(key, SUBSEP)
+		p = (i ? substr(key, 1, i - 1) : key) + 0
+		n = 0
+		while (i) {
+			key = substr(key, i + 1)
+			i = index(key, SUBSEP)
+			argv[++n] = i ? substr(key, 1, i - 1) : key
 		}
 		# Checked as each fact is stored, so the first offending fact in
 		# source order is the one reported, undeclared or ill-typed.
 		if (opt_typed)
-			decl_typed_fact(r, p)
+			decl_typed_fact(f, p)
 		# Stale argv entries past n are never read: the key stops at n.
-		charge_at(r, -1)
-		tuple_add(p, n, argv, r)
+		charge_at(-f, -1)
+		tuple_add(p, n, argv, -f)
 		if (tuple_added)
 			stat_input_facts++
 		else
@@ -2787,11 +2832,10 @@ function load_facts(   r, p, n, k, name, argv) {
 # data.
 
 function check_program(   r) {
-	for (r = 1; r <= rule_n; r++)
-		if (!rule_is_fact[r]) {
-			check_rule_safety(r)
-			static_check(r)
-		}
+	for (r = 1; r <= rule_n; r++) {
+		check_rule_safety(r)
+		static_check(r)
+	}
 	check_undefined()
 	check_unused()
 }
@@ -3077,7 +3121,7 @@ function check_undefined(   r, i, p) {
 			if (!lit_reads_pred(r, i))
 				continue
 			p = rule_lit_pred[r, i]
-			if ((p in pred_has_fact) || (p in pred_has_rule) ||
+			if ((p in pred_first_fact) || (p in pred_has_rule) ||
 			    decl_defines(p))
 				continue
 			if (p in pred_undefined)
@@ -3110,27 +3154,38 @@ function check_undefined(   r, i, p) {
 # rules also define draws only the derived warning.  Each predicate is
 # reported once, a derived one at its first rule and a stated one at its
 # first fact, so the warnings of both kinds come out in source order.
-function check_unused(   read, r, p, reported) {
+#
+# Only a predicate's first fact can draw a warning, so the facts are walked
+# as stated_pred[], merged into the rules by the count of rules before each.
+function check_unused(   read, reported, r, p, j) {
 	unused_reads(read)
 	decl_domain_reads(read)
+	j = 1
 	for (r = 1; r <= rule_n; r++) {
+		for (; j <= stated_n && pred_rules_before[stated_pred[j]] < r; j++)
+			unused_stated(read, reported, stated_pred[j])
 		if (rule_is_query[r])
 			continue
 		p = rule_head_pred[r]
 		if ((p in read) || (p in reported))
 			continue
-		if (!rule_is_fact[r]) {
-			reported[p] = 1
-			stat_unused++
-			warn(source_where(rule_line[r], rule_col[r]), "predicate " \
-				predicate_label(p) " is derived but never used")
-		} else if (opt_typed && !(p in pred_has_rule)) {
-			reported[p] = 1
-			stat_unused_stated++
-			warn(source_where(rule_line[r], rule_col[r]), "predicate " \
-				predicate_label(p) " is stated but never used")
-		}
+		reported[p] = 1
+		stat_unused++
+		warn(source_where(rule_line[r], rule_col[r]), "predicate " \
+			predicate_label(p) " is derived but never used")
 	}
+	for (; j <= stated_n; j++)
+		unused_stated(read, reported, stated_pred[j])
+}
+
+function unused_stated(read, reported, p) {
+	if (!opt_typed || (p in read) || (p in reported) ||
+	    (p in pred_has_rule))
+		return
+	reported[p] = 1
+	stat_unused_stated++
+	warn(statement_where(-pred_first_fact[p]), "predicate " \
+		predicate_label(p) " is stated but never used")
 }
 
 # Every predicate some body literal reads, as the keys of read, in which
@@ -3406,7 +3461,7 @@ function build_deps(   r, i, p, q, kind) {
 		dep_adj_n[p] = 0
 	dep_edge_n = 0
 	for (r = 1; r <= rule_n; r++) {
-		if (rule_is_fact[r] || rule_is_query[r])
+		if (rule_is_query[r])
 			continue
 		p = rule_head_pred[r]
 		for (i = 1; i <= rule_body_n[r]; i++) {
@@ -3528,10 +3583,16 @@ function closure(   p, q, j, seen, stack, sp) {
 
 # Where a predicate is defined, so that a stratification error can point into
 # the source instead of naming the file alone.
-function pred_where(p,   r) {
-	for (r = 1; r <= rule_n; r++)
+function pred_where(p,   r, f) {
+	f = (p in pred_first_fact) ? pred_first_fact[p] : 0
+	for (r = 1; r <= rule_n; r++) {
+		if (f && r > pred_rules_before[p])
+			break
 		if (!rule_is_query[r] && rule_head_pred[r] == p)
 			return source_where(rule_line[r], rule_col[r])
+	}
+	if (f)
+		return statement_where(-f)
 	return ""
 }
 
@@ -3587,7 +3648,7 @@ function stratum_rule_list(   r, s) {
 	for (s = 0; s <= max_stratum; s++)
 		stratum_rule_count[s] = 0
 	for (r = 1; r <= rule_n; r++) {
-		if (rule_is_fact[r] || rule_is_query[r])
+		if (rule_is_query[r])
 			continue
 		s = stratum[rule_head_pred[r]]
 		stratum_rule[s, ++stratum_rule_count[s]] = r

@@ -1,0 +1,5 @@
+% A fact with a variable is refused as soon as it is parsed, so it is the
+% error reported, not the syntax error on a later line.
+edge(a, b).
+edge(X, b).
+edge(c, .

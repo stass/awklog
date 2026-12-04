@@ -1,0 +1,7 @@
+% A stratification error points at where the predicate is first defined,
+% whether a fact or a rule: here p/1 is first stated by the fact on line 6,
+% which comes before its rule.
+node(1).
+q(X) :- p(X).
+p(1).
+p(X) :- node(X), not q(X).

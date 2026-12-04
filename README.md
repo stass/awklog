@@ -1174,7 +1174,9 @@ The bytes of the stored values have a budget of
 not a budget: a cell costs from about 450 bytes (mawk, a two-column tuple of
 integers) to about 2.2 KB (gawk, eight columns), so a run stopped by the
 default has taken about 1 to 2.5 GB under most programs, and up to about
-5 GB for wide tuples under gawk. The program text itself is not counted.
+5 GB for wide tuples under gawk. The program text itself is not counted;
+a program of stated facts takes about 1.3 KB (mawk) to 3 KB (gawk) per
+three-column fact in all, its text and its charged cell included.
 Join indexes are not charged either: which ones a run builds depends on its
 plans, which differ between the engines, and each holds about one entry per
 row of its relation.
@@ -1249,10 +1251,12 @@ with the file and line number each came from. All the real work happens in
    every variable records whether it occurs inside braces, outside, or
    both. An expression is
    parsed into a postfix program, in which a call is one step that pops its
-   arguments, so evaluating it is a loop over a value stack. Facts, rules,
-   queries and constraints all become *rules*: a fact is a rule with an empty
-   body, a query is a rule whose head is its list of named variables, and a
-   constraint is a query whose rows are violations. Everything gets an
+   arguments, so evaluating it is a loop over a value stack. Rules, queries
+   and constraints all become *rules*: a query is a rule whose head is its
+   list of named variables, and a constraint is a query whose rows are
+   violations. A fact, which must be ground, is kept as one compact record
+   instead (the key of its row and where it stands), since a program may
+   state far more facts than it has rules. Everything gets an
    integer id and lives in flat arrays (`rule_lit_pred[r, i]`,
    `term_val[r, i, k]`, …), since POSIX awk has no nested arrays. Each variable
    becomes a small numbered slot, so evaluation never looks up a name.
