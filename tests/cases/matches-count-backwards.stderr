@@ -1,0 +1,1 @@
+matches-count-backwards.dl:3:28: syntax error: pattern "a{3,2}": count at byte 2 runs backwards

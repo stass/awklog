@@ -1,0 +1,8 @@
+% "not matches(...)" negates a relation matches/2, which is undefined here,
+% so it draws the undefined-predicate warning; the test is written
+% matches(...) = 0.
+t("ABCD"). t("abc").
+bad(T) :- t(T), not matches(T, "[A-Z]{4}").
+bad(T)?
+good(T) :- t(T), matches(T, "[A-Z]{4}") = 0.
+good(T)?

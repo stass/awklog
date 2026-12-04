@@ -1,0 +1,4 @@
+% The pattern of matches is a string literal, checked when the program is
+% read; a variable, or any other expression, is refused.
+t("x", "[a-z]").
+bad(T) :- t(T, P), matches(T, P) = 1.

@@ -1,0 +1,3 @@
+% A class must hold a byte: ] directly after [ ends an empty one.
+t("x").
+bad(T) :- t(T), matches(T, "[]") = 1.

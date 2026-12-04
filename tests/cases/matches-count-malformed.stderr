@@ -1,0 +1,1 @@
+matches-count-malformed.dl:3:28: syntax error: pattern "a{3": count at byte 2 is malformed

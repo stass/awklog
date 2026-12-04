@@ -1,0 +1,3 @@
+% The bytes ( ) | ^ $ mean nothing yet, and are refused unescaped.
+t("x").
+bad(T) :- t(T), matches(T, "a|b") = 1.

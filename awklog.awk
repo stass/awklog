@@ -240,10 +240,12 @@ function init(   code, n, x, y) {
 	FUNCTION_ARITY["bxor"] = 2
 	FUNCTION_ARITY["shl"] = 2
 	FUNCTION_ARITY["shr"] = 2
+	FUNCTION_ARITY["matches"] = 2
 	# The calls that cannot fail over a plain term, which the planner runs
 	# with the tests that cannot fail (see operand_total()).
 	TOTAL_CALL["is_symbol"] = 1
 	TOTAL_CALL["is_integer"] = 1
+	TOTAL_CALL["matches"] = 1
 	# The widest field hex and oct pad to: the digits of a 64-bit word,
 	# 16 and 22, which cover the 14 and 18 that INT_EXACT_MAX takes; cat
 	# builds a wider one.
@@ -2064,15 +2066,23 @@ function parse_comparison(r, i,   op) {
 }
 
 # Whether operand k of comparison i cannot fail: a lone term, or a call of
-# TOTAL_CALL over one.  Such a guard then runs as soon as its term is bound,
-# like any other test that cannot fail, so is_symbol(T) = 1 protects a
-# symbol(T) wherever the two are written.  An argument that is itself an
-# expression may fail, and leaves the call fallible.
-function operand_total(r, i, k,   e) {
+# TOTAL_CALL over terms.  Such a guard then runs as soon as its terms are
+# bound, like any other test that cannot fail, so is_symbol(T) = 1 protects
+# a symbol(T) wherever the two are written.  An argument that is itself an
+# expression may fail, and leaves the call fallible.  Every step but a
+# call's pushes one value, so when all the steps before the last are terms,
+# a call as the last step takes them all as its arguments.
+function operand_total(r, i, k,   e, n, j) {
 	if (term_kind[r, i, k] != 5)
 		return 1
 	e = term_val[r, i, k]
-	return expr_n[e] == 2 && (expr_op[e, 2] in TOTAL_CALL)
+	n = expr_n[e]
+	if (!(expr_op[e, n] in TOTAL_CALL))
+		return 0
+	for (j = 1; j < n; j++)
+		if (expr_op[e, j] != "v" && expr_op[e, j] != "c")
+			return 0
+	return 1
 }
 
 # An expression is a postfix program over one value stack:
@@ -2204,7 +2214,8 @@ function parse_primary(r, e) {
 # The arguments' steps come first, then one step that pops them and pushes
 # the result, so a call is evaluated in the same loop as an operator.  A call
 # nests like a parenthesis toward the depth limit.
-function parse_call(r, e,   name, ln, col, argc, start) {
+function parse_call(r, e,   name, ln, col, argc, start, pat_at, pat_ln,
+    pat_col) {
 	lex_next()
 	name = tok_text
 	ln = tok_ln
@@ -2225,6 +2236,12 @@ function parse_call(r, e,   name, ln, col, argc, start) {
 		for (;;) {
 			argc++
 			start = expr_n[e] + 1
+			if (argc == 2) {
+				lex_peek()
+				pat_at = start
+				pat_ln = pk_ln
+				pat_col = pk_col
+			}
 			parse_sum(r, e)
 			expr_check_wild(r, e, start, "an argument of " name)
 			if (lex_peek() != ",")
@@ -2235,6 +2252,8 @@ function parse_call(r, e,   name, ln, col, argc, start) {
 	expect(")", "')'")
 	expr_depth--
 	arity_check(name, argc, FUNCTION_ARITY[name], ln, col)
+	if (name == "matches")
+		pattern_arg(e, pat_at, pat_ln, pat_col)
 	expr_emit(e, name, argc, ln, col)
 }
 
@@ -5132,6 +5151,8 @@ function call_apply(e, j, op, stack, base, argc,   a, b) {
 		return text_integer(e, j, a)
 	if (op == "is_integer")
 		return value_encode("n", spells_integer(a))
+	if (op == "matches")
+		return value_encode("n", pattern_match(b, value_text(a)))
 	if (op == "band" || op == "bor" || op == "bxor")
 		return bits_logic(e, j, op, a, b)
 	if (op == "shl" || op == "shr")
@@ -5330,6 +5351,248 @@ function range_fault(v, what, low, high,   x) {
 		return what " is " number_text(x) ", not from " \
 			number_text(low) " to " number_text(high)
 	return ""
+}
+
+# -------------------------------------------------------------- patterns ---
+#
+# matches(S, P) asks whether the whole of S's text matches pattern P.  P is
+# a string literal, compiled when the program is read, so a malformed
+# pattern is a syntax error and a call never fails.  The pattern language
+# is the engine's own rather than the awk's regular expressions, whose
+# syntax the awks do not agree on ({n} is missing from some mawk builds).
+# It has no groups, alternation or anchors, and refuses ( ) | ^ $ unescaped
+# so that a later extension cannot change what a pattern matches.
+#
+# A compiled pattern is a sequence of items, each one byte of a class
+# repeated a counted number of times, kept under the pattern's encoded
+# value v:
+#
+#	pat_items[v]		its number of items
+#	pat_neg[v, k]		1 when item k takes a byte outside its class
+#	pat_ranges[v, k]	the number of ranges in item k's class
+#	pat_from[v, k, m], pat_to[v, k, m]	the first and last byte of
+#				range m
+#	pat_low[v, k], pat_high[v, k]	the bounds of its count; a high
+#				of -1 has no bound
+#
+# A literal byte is a class of one range of one byte, and "." the negation
+# of an empty class.  The ranges compare one-byte strings, which init()
+# requires the awk to order bytewise.
+
+# The pattern argument of a matches call, the steps of e from "at" on,
+# which begins at (ln, col): it must be a single step pushing a string.
+function pattern_arg(e, at, ln, col,   v) {
+	if (expr_n[e] != at || expr_op[e, at] != "c" ||
+	    substr(expr_arg[e, at], 1, 1) != "q")
+		die(source_where(ln, col), "syntax error: the pattern of " \
+			"matches is written as a string literal")
+	v = expr_arg[e, at]
+	if (!(v in pat_items))
+		pattern_compile(v, ln, col)
+}
+
+function pattern_compile(v, ln, col,   p, len, i, c, k, counted) {
+	p = value_decode(substr(v, 3))
+	len = byte_count(p)
+	k = 0
+	# Whether a count here would follow one, or start the pattern.
+	counted = 1
+	for (i = 1; i <= len; i++) {
+		c = substr(p, i, 1)
+		if (index("?*+{", c) > 0) {
+			if (counted)
+				pattern_error(ln, col, p, "nothing to repeat " \
+					"at byte " i)
+			i = pattern_count(v, k, p, i, ln, col)
+			counted = 1
+			continue
+		}
+		if (index("]}()|^$", c) > 0)
+			pattern_error(ln, col, p, "'" c "' at byte " i \
+				" must be escaped")
+		k++
+		pat_neg[v, k] = 0
+		pat_ranges[v, k] = 0
+		pat_low[v, k] = 1
+		pat_high[v, k] = 1
+		counted = 0
+		if (c == ".") {
+			pat_neg[v, k] = 1
+			continue
+		}
+		if (c == "[") {
+			i = pattern_class(v, k, p, i, ln, col)
+			continue
+		}
+		if (c == "\\") {
+			if (i == len)
+				pattern_escapes_nothing(ln, col, p, i)
+			c = substr(p, ++i, 1)
+		}
+		pattern_range(v, k, c, c)
+	}
+	pat_items[v] = k
+}
+
+function pattern_range(v, k, from, to,   m) {
+	m = ++pat_ranges[v, k]
+	pat_from[v, k, m] = from
+	pat_to[v, k, m] = to
+}
+
+# The class whose "[" is byte "at" of pattern p, as item k; returns the
+# position of its "]".  A "-" is a range between the bytes on either side,
+# so one first or last is a byte of its own.
+function pattern_class(v, k, p, at, ln, col,   i, lo, lo_at, hi, c) {
+	i = at + 1
+	if (substr(p, i, 1) == "^") {
+		pat_neg[v, k] = 1
+		i++
+	}
+	if (substr(p, i, 1) == "]")
+		pattern_error(ln, col, p, "class at byte " at " is empty")
+	for (;;) {
+		if (substr(p, i, 1) == "]")
+			return i
+		lo_at = i
+		lo = pattern_class_byte(p, i, at, ln, col)
+		i = pattern_after
+		hi = lo
+		c = substr(p, i + 1, 1)
+		if (substr(p, i, 1) == "-" && c != "]" && c != "") {
+			hi = pattern_class_byte(p, i + 1, at, ln, col)
+			i = pattern_after
+			if (hi < lo)
+				pattern_error(ln, col, p, "range at byte " \
+					lo_at " runs backwards")
+		}
+		pattern_range(v, k, lo, hi)
+	}
+}
+
+# The byte at position i of the class whose "[" is byte "at" of pattern p,
+# taking a "\" with the byte after it; pattern_after is then the position
+# that follows.
+function pattern_class_byte(p, i, at, ln, col,   c) {
+	c = substr(p, i, 1)
+	if (c == "")
+		pattern_error(ln, col, p, "'[' at byte " at " is not closed")
+	pattern_after = i + 1
+	if (c != "\\")
+		return c
+	c = substr(p, i + 1, 1)
+	if (c == "")
+		pattern_escapes_nothing(ln, col, p, i)
+	pattern_after = i + 2
+	return c
+}
+
+# The count at byte "at" of pattern p, for item k; returns the position of
+# its last byte.  A bound is an integer, so it must lie in the exact range.
+function pattern_count(v, k, p, at, ln, col,   c, i, lo, hi) {
+	c = substr(p, at, 1)
+	if (c != "{") {
+		pat_low[v, k] = (c == "+") ? 1 : 0
+		pat_high[v, k] = (c == "?") ? 1 : -1
+		return at
+	}
+	i = at + 1
+	lo = pattern_digits(p, i)
+	i += byte_count(lo)
+	hi = lo
+	if (substr(p, i, 1) == ",") {
+		i++
+		hi = pattern_digits(p, i)
+		i += byte_count(hi)
+	}
+	if (lo == "" || substr(p, i, 1) != "}")
+		pattern_error(ln, col, p, "count at byte " at " is malformed")
+	if (!pattern_bound(lo) || (hi != "" && !pattern_bound(hi)))
+		pattern_error(ln, col, p, "count at byte " at " is outside " \
+			"the exact integer range")
+	pat_low[v, k] = lo + 0
+	pat_high[v, k] = (hi == "") ? -1 : hi + 0
+	if (hi != "" && hi + 0 < lo + 0)
+		pattern_error(ln, col, p, "count at byte " at " runs backwards")
+	return i
+}
+
+# The run of decimal digits at position i of p, perhaps empty.
+function pattern_digits(p, i,   j, c) {
+	for (j = i; ; j++) {
+		c = substr(p, j, 1)
+		if (c == "" || index("0123456789", c) == 0)
+			break
+	}
+	return substr(p, i, j - i)
+}
+
+# Whether the digits d spell an integer in the exact range.  Every integer
+# of more than 16 digits is outside it, and the awk's conversion of 16 or
+# fewer rounds any value past the range to 2^53 or more.
+function pattern_bound(d) {
+	return byte_count(d) <= 16 && int_exact(d + 0)
+}
+
+function pattern_escapes_nothing(ln, col, p, i) {
+	pattern_error(ln, col, p, "'\\' at byte " i " escapes nothing")
+}
+
+function pattern_error(ln, col, p, msg) {
+	die(source_where(ln, col), "syntax error: pattern " text_quote(p) \
+		": " msg)
+}
+
+# Whether text s matches compiled pattern v, as 1 or 0.  reach[t, q] says
+# whether the items so far can end at position q of s, after its first q
+# bytes; before the first item only 0 is reached.  An item takes a reached
+# position p on to q when every byte from p + 1 to q is of its class and
+# its count admits q - p.  Sweeping q upward, run is the least p from which
+# every byte up to q is of the class, so q is reached when some reached p
+# lies from max(run, q - high) to q - low, and below[], the number of
+# reached positions under each, answers that in one subtraction.  Each item
+# is one pass over s whatever the pattern, so there is no backtracking to
+# blow up, and the match ends early once no position is reached.
+function pattern_match(v, s,   len, bytes, reach, below, t, u, q, k, low,
+    high, run, from, to, any) {
+	len = byte_count(s)
+	for (q = 1; q <= len; q++)
+		bytes[q] = substr(s, q, 1)
+	t = 0
+	reach[t, 0] = 1
+	for (q = 1; q <= len; q++)
+		reach[t, q] = 0
+	for (k = 1; k <= pat_items[v]; k++) {
+		u = 1 - t
+		low = pat_low[v, k]
+		high = pat_high[v, k]
+		run = 0
+		any = 0
+		below[0] = 0
+		for (q = 0; q <= len; q++) {
+			below[q + 1] = below[q] + reach[t, q]
+			if (q > 0 && !pattern_takes(v, k, bytes[q]))
+				run = q
+			from = run
+			if (high >= 0 && q - high > from)
+				from = q - high
+			to = q - low
+			reach[u, q] = (to >= from && below[to + 1] > below[from])
+			any += reach[u, q]
+		}
+		if (!any)
+			return 0
+		t = u
+	}
+	return reach[t, len]
+}
+
+# Whether item k of pattern v takes byte c.
+function pattern_takes(v, k, c,   m) {
+	for (m = 1; m <= pat_ranges[v, k]; m++)
+		if (c >= pat_from[v, k, m] && c <= pat_to[v, k, m])
+			return !pat_neg[v, k]
+	return pat_neg[v, k]
 }
 
 # --------------------------------------------------------- bit operations ---

@@ -1,0 +1,1 @@
+matches-unescaped.dl:3:28: syntax error: pattern "a|b": '|' at byte 2 must be escaped

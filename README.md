@@ -291,6 +291,7 @@ integer itself, not on its text.
 | `is_symbol(V)` | the integer `1` when `symbol(V)` accepts V, else `0` |
 | `integer(V)` | the integer V spells: V an integer, which is its own value, or a string the lexer would read as an integer literal; within ±(2⁵³ − 1) |
 | `is_integer(V)` | the integer `1` when `integer(V)` accepts V, else `0` |
+| `matches(A, P)` | the integer `1` when the whole of A's text matches pattern P, else `0`; P a string literal (see below) |
 
 ```prolog
 full(P, N) :- person(P, First, Last), N = cat(First, " ", Last).
@@ -361,6 +362,57 @@ integer is the string "0o400000000000000000", outside the exact integer
 range`, `value of integer is the symbol port`. `is_integer` asks the same
 question and never fails, and guards `integer` wherever it is written, as
 `is_symbol` guards `symbol`.
+
+`matches` tests a value's text against a pattern, a byte at a time, and
+never fails:
+
+```prolog
+bad_tag :: :- devs_block(_, T, _), matches(T, "[A-Z]{4}") = 0.
+bad_digest :: :- release_file(_, D), matches(D, "[0-9a-f]{64}") = 0.
+```
+
+A pattern is a sequence of items, each of which may be followed by one
+count. An item is:
+
+| item | matches |
+|---|---|
+| a byte other than those below | itself |
+| `.` | any one byte, a newline included |
+| `[...]` | one byte of the class: bytes, and ranges such as `a-z` by byte value |
+| `[^...]` | one byte not of the class, a newline included |
+| `\` and a byte | that byte |
+
+and a count is `?` (zero or one), `*` (zero or more), `+` (one or more),
+`{n}` (exactly n), `{n,}` (n or more) or `{n,m}` (from n to m). The match
+is anchored at both ends: `matches("abc", "b")` is `0`, and `".*b.*"` is
+how to ask whether a text holds a `b`. There are no groups, alternation,
+anchors or backreferences, and outside a class the bytes
+`. [ ] { } ? * + \` and also `( ) | ^ $` stand for themselves only after
+a `\`; the last five mean nothing, and refusing them unescaped keeps a
+later pattern language from changing what an existing pattern matches.
+A count after a count, or at the start, is refused. Inside a class,
+`\` makes the next byte literal, `]` ends the class, `^` negates only
+directly after the `[`, and `-` between two bytes is a range whose ends
+must be in order; a `-` first or last is itself, and every other byte is
+itself. A pattern works on bytes, as `length` does, so `"."` does not
+match `"é"` and `".."` does.
+
+The pattern is a string literal (adjacent parts joined), never a variable
+or another expression, so that every pattern is checked when the program is
+read: a malformed one is a syntax error (see
+[Diagnostics](#diagnostics-and-exit-status)) and a call never fails. Its
+own escapes come after the string literal's, so a pattern's `\` is written
+`\\`: `"v1\\.0"` matches only `"v1.0"`, as `"v1[.]0"` does. The pattern
+language is awklog's own, not the awk's regular expressions, which the
+awks do not agree on, and a match takes time in proportion to the text's
+length times the number of items, whatever the pattern: no input makes it
+backtrack.
+
+Like every function name, `matches` is not reserved: `matches(a, b).` is a
+fact and `matches(T, "[a-z]+")` alone in a body is an atom of a relation
+`matches/2`. So `not matches(T, "...")` negates that relation, and draws
+the undefined-predicate warning when there is none; the test is written
+`matches(T, "...") = 0`.
 
 `length`, `substr` and `index` count **bytes, not characters**. In UTF-8,
 `"é"` is two bytes, so `length("café")` is `5`, `index("café", "é")` is `4`,
@@ -892,14 +944,16 @@ The guard rules under Semantics below give the exact order.
   reported at the operator or call that failed (see
   [Diagnostics](#diagnostics-and-exit-status)). A comparison without an
   operator or a call never fails, and neither does one whose only call is
-  `is_symbol` or `is_integer` of a plain term; each runs as soon as its
+  `is_symbol` or `is_integer` of a plain term, or `matches` of a plain
+  term and its pattern; each runs as soon as its
   variables are bound, before every comparison that can fail, wherever it
   is written: so in
   `ratio(N, D), N / D > 3, D != 0` the guard `D != 0` keeps the zero
   divisor away from the division, and in `raw(T), S = symbol(T),
   is_symbol(T) = 1` the guard keeps a bad name away from `symbol`. An
-  `is_symbol` or `is_integer` over an argument that can fail, such as
-  `is_symbol(substr(T, 2, 5))`, can fail too and runs among the others.
+  `is_symbol`, `is_integer` or `matches` over an argument that can fail,
+  such as `is_symbol(substr(T, 2, 5))`, can fail too and runs among the
+  others.
   Comparisons that can fail run last, and so do aggregates: each
   time, the first one written whose inputs are bound runs next, so one of
   them guards another only when it runs first. A guard over a variable an assignment computes runs as
@@ -1170,7 +1224,25 @@ devices.dl:47:3: error: cite_file: column register is given by the block
 ```
 
 A fact inside a block is reported at its own line and column, the head at
-the block's start. Errors in the data are listed in full, and then the run stops
+the block's start. A malformed pattern of `matches` is reported at its
+string literal, naming the pattern as the literal would spell it and the
+offending byte's position in the pattern itself, after the literal's
+escapes:
+
+```text
+rules.dl:7:44: syntax error: pattern "[A-Z{4}": '[' at byte 1 is not closed
+rules.dl:7:44: syntax error: pattern "*a": nothing to repeat at byte 1
+rules.dl:7:44: syntax error: pattern "a{3,2}": count at byte 2 runs backwards
+rules.dl:7:44: syntax error: pattern "[z-a]": range at byte 2 runs backwards
+rules.dl:7:44: syntax error: pattern "a|b": '|' at byte 2 must be escaped
+rules.dl:7:44: syntax error: pattern "[]": class at byte 1 is empty
+rules.dl:7:44: syntax error: pattern "a{3": count at byte 2 is malformed
+rules.dl:7:44: syntax error: pattern "a{9007199254740992}": count at byte 2 is outside the exact integer range
+rules.dl:7:44: syntax error: pattern "a\\": '\' at byte 2 escapes nothing
+rules.dl:7:44: syntax error: the pattern of matches is written as a string literal
+```
+
+Errors in the data are listed in full, and then the run stops
 with status 1: every fact that does not fit its declaration, every
 restatement of a row of a `distinct` relation, every violation of a `#decl`
 due at a check point (see [The language](#the-language)), and every violated
@@ -1547,7 +1619,11 @@ with the file and line number each came from. All the real work happens in
    assigned by the aggregate or by an `=` at the end of the body, which
    the planner then places like any other. An expression is
    parsed into a postfix program, in which a call is one step that pops its
-   arguments, so evaluating it is a loop over a value stack. Rules, queries
+   arguments, so evaluating it is a loop over a value stack. The pattern
+   of a `matches` call is compiled there, once per distinct pattern, into
+   a list of items, each a class of byte ranges and a count; a match keeps
+   the set of text positions the items so far can reach, one pass over
+   the text per item, rather than backtracking. Rules, queries
    and constraints all become *rules*: a query is a rule whose head is its
    list of named variables, and a constraint is a query whose rows are
    violations. A fact, which must be ground, is kept as one compact record

@@ -1,0 +1,21 @@
+% A class matches one byte: bytes and ranges by byte value, negated by a ^
+% directly after the [.  A - first or last is itself, a \ makes the next
+% byte literal (written "\\" in the string), and every other byte inside a
+% class stands for itself.  [^...] matches a newline.
+c(1, "a"). c(2, "-"). c(3, "]"). c(4, "^"). c(5, "\\"). c(6, "z"). c(7, "5").
+c(8, "\n"). c(9, "m"). c(10, "."). c(11, "|"). c(12, "/").
+in(range, I) :- c(I, S), matches(S, "[a-c]") = 1.
+in(negated, I) :- c(I, S), matches(S, "[^a-c]") = 1.
+in(dash_first, I) :- c(I, S), matches(S, "[-a]") = 1.
+in(dash_last, I) :- c(I, S), matches(S, "[a-]") = 1.
+in(bracket, I) :- c(I, S), matches(S, "[\\]]") = 1.
+in(caret, I) :- c(I, S), matches(S, "[\\^]") = 1.
+in(caret_later, I) :- c(I, S), matches(S, "[a^]") = 1.
+in(backslash, I) :- c(I, S), matches(S, "[\\\\]") = 1.
+in(ranges, I) :- c(I, S), matches(S, "[a-cx-z0-9]") = 1.
+in(escaped_range, I) :- c(I, S), matches(S, "[\\--/]") = 1.
+in(plain, I) :- c(I, S), matches(S, "[.*+?{}()|$]") = 1.
+in(one, I) :- c(I, S), matches(S, "[a-a]") = 1.
+in(not_newline, I) :- c(I, S), matches(S, "[^\n]") = 1.
+in(newline, I) :- c(I, S), matches(S, "[\n]") = 1.
+in(What, I)?

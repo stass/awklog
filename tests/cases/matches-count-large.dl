@@ -1,0 +1,3 @@
+% A count is an integer, so it must lie within the exact range.
+t("x").
+bad(T) :- t(T), matches(T, "a{9007199254740992}") = 1.

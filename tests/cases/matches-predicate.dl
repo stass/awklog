@@ -1,0 +1,8 @@
+% matches is not reserved: written as a fact or as a body atom, it is a
+% relation matches/2 like any other, and only a call compared to a value
+% is the function.
+matches(a, "x"). matches(b, "y").
+hit(X) :- matches(X, "x").
+hit(X)?
+called(X) :- matches(X, _), matches(X, "[a-z]") = 1.
+called(X)?

@@ -1,0 +1,3 @@
+% A range in a class must run from the lower byte to the higher.
+t("x").
+bad(T) :- t(T), matches(T, "[z-a]") = 1.

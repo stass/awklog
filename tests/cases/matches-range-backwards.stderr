@@ -1,0 +1,1 @@
+matches-range-backwards.dl:3:28: syntax error: pattern "[z-a]": range at byte 2 runs backwards

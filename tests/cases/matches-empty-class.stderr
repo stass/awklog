@@ -1,0 +1,1 @@
+matches-empty-class.dl:3:28: syntax error: pattern "[]": class at byte 1 is empty

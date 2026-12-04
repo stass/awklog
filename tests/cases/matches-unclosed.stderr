@@ -1,0 +1,1 @@
+matches-unclosed.dl:3:28: syntax error: pattern "[A-Z{4}": '[' at byte 1 is not closed

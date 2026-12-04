@@ -1,0 +1,3 @@
+% A class must end with ].
+t("x").
+bad(T) :- t(T), matches(T, "[A-Z{4}") = 1.

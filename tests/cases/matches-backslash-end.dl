@@ -1,0 +1,3 @@
+% A backslash at the end of a pattern escapes nothing.
+t("x").
+bad(T) :- t(T), matches(T, "a\\") = 1.

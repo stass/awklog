@@ -1,0 +1,3 @@
+% A count must follow an item, not start the pattern.
+t("x").
+bad(T) :- t(T), matches(T, "*a") = 1.

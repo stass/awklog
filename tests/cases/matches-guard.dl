@@ -1,0 +1,6 @@
+% A comparison of matches over a plain term cannot fail, so it runs as soon
+% as its term is bound, before every literal that can fail: written after
+% S = symbol(T), it still keeps "Blue" and "9a" away from symbol.
+raw("blue"). raw("Blue"). raw("9a"). raw(red).
+ok(S) :- raw(T), S = symbol(T), matches(T, "[a-z]+") = 1.
+ok(S)?

@@ -1,0 +1,18 @@
+% The matcher keeps the set of positions each item can reach, so its cost is
+% the text's length times the number of items whatever the pattern: these
+% patterns, which a backtracking matcher takes polynomial or exponential time
+% over, finish at once on runs of up to 8192 a.
+a("a").
+a(cat(X, X)) :- a(X), length(X) < 8192.
+run(N, M) :- a(X), N = length(X), M = matches(X, "a*a*a*a*a*b").
+run(N, M)?
+all(N, M) :- a(X), N = length(X), M = matches(X, "a*a*a*a*a*a*a*a*").
+all(N, M)?
+% a? thirty times, then a thirty times, against thirty a.
+thirty(cat(X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X,
+	X, X, X, X, X, X, X, X)) :- x(X).
+x("a").
+opt(M) :- thirty(S),
+	M = matches(S, "a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?"
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").
+opt(M)?
