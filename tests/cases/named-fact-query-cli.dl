@@ -1,0 +1,3 @@
+% Nor a query given with -q.
+#decl size(id: symbol, width: integer).
+size(id: a, width: 8).

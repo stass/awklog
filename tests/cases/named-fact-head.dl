@@ -1,0 +1,4 @@
+% Only a fact names its arguments: a rule's head may not.
+#decl wide(id: symbol, width: integer).
+size(a, 8).
+wide(id: X, width: W) :- size(X, W).

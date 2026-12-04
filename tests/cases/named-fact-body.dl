@@ -1,0 +1,4 @@
+% Nor may an atom in a rule's body.
+#decl size(id: symbol, width: integer).
+size(a, 8).
+wide(X) :- size(id: X, width: W), W > 4.

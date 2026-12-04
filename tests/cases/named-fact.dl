@@ -1,0 +1,19 @@
+% Facts may name their arguments by column, in any order, and name a column
+% spelled as its declaration spells it, capitalized or not.  A negative value
+% takes a space after the ":".  Named and positional facts mix in one file,
+% and the declarations may come after the facts they order.  The rows are
+% the ones the positional facts state: named-fact-plain is this program
+% written positionally, and its -E output is byte-identical.
+register(id: mouse_y, device: iob, address: 0o764104, Width: 16,
+         offset: -4, read: "Bits 11-0 the Y counter").
+register(Width: 8, read: "status", offset: 0, address: 0o764110,
+         device: iob, id: status).
+register(keys, iob, 0o764100, 16, 2, "keys").
+device(name: iob, slot: 3).
+device(cpu, 0).
+flag(on: 1).
+
+#decl device(name: symbol, slot: 0..7).
+#decl register(id: symbol, device: device, address: integer, Width: 1..32,
+               offset: integer, read: string).
+#decl flag(on: 0..1).

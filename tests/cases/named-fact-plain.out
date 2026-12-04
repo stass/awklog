@@ -1,0 +1,14 @@
+device/2 2
+name slot
+cpu 0
+iob 3
+
+register/6 3
+id device address Width offset read
+keys iob 256064 16 2 "keys"
+mouse_y iob 256068 16 -4 "Bits 11-0 the Y counter"
+status iob 256072 8 0 "status"
+
+flag/1 1
+on
+1

@@ -1,0 +1,4 @@
+% Nor may a query.
+#decl size(id: symbol, width: integer).
+size(id: a, width: 8).
+size(id: X, width: W)?

@@ -1,0 +1,5 @@
+% Several columns left out are listed in column order.  The run stops at the
+% first such fact, even with the declaration after it.
+register(width: 8, id: b).
+register(id: c).
+#decl register(id: symbol, address: integer, offset: integer, width: 1..32).

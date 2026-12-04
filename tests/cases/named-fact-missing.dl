@@ -1,0 +1,4 @@
+% A named fact must give every column.  One left out is named.
+#decl register(id: symbol, address: integer, width: 1..32).
+register(id: a, address: 1, width: 8).
+register(width: 8, id: b).

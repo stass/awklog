@@ -1,0 +1,6 @@
+% A name that is not one of the declared columns stops the run at the fact,
+% listing the columns there are.  The fact after it is not reported.
+#decl register(id: symbol, address: integer, width: 1..32).
+register(id: a, address: 1, width: 8).
+register(id: b, adress: 2, width: 8).
+register(id: c, width: 8).

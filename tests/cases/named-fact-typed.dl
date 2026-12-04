@@ -1,0 +1,6 @@
+% Under -T a named fact is a stated row of its declared relation like any
+% other, so it needs nothing more.
+#decl size(id: symbol, width: integer).
+size(width: 8, id: a).
+size(b, 16).
+size(X, W)?

@@ -1,0 +1,2 @@
+% A column given twice is refused as the fact is read, at the repeat.
+register(id: a, width: 8, id: b).

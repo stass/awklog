@@ -1,0 +1,1 @@
+named-fact-unknown.dl:5:1: error: register has no column adress (its columns: id, address, width)

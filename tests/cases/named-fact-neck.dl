@@ -1,0 +1,4 @@
+% "offset:-4" lexes as a name and the rule's neck; the error says to write
+% the space.
+#decl register(id: symbol, offset: integer).
+register(id: a, offset:-4).

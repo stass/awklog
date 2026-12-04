@@ -1,0 +1,5 @@
+% A fact can name its arguments only by its declaration's columns.  Without
+% a declaration the run stops at the first such fact; the one after it is
+% not reported.
+register(id: a, width: 8).
+register(id: b, width: 9).

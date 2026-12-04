@@ -2,17 +2,21 @@
 #
 #	awk -f tests/lint-decl.awk awklog.awk
 #
-# Deleting a declaration must not change what a program that runs computes.
-# That holds because only code that can refuse reads a declaration: the
-# functions named decl_* or static_*, and tuple_add(), which stores every
-# row.  Any other mention of a decl_* name outside a call fails, so a
+# Deleting a declaration must not change the rows a program that runs
+# computes: the run computes the same rows or, where a fact names its
+# columns, stops.  That holds because only the code that can refuse, and
+# the one step that orders a named fact's arguments, read a declaration:
+# the functions named decl_* or static_*, and tuple_add(), which stores
+# every row.  Any other mention of a decl_* name outside a call fails, so a
 # planner or evaluator that read a declaration could not land unnoticed.
 # Outside those functions a decl_* function may be called only where the
-# table in BEGIN allows it: parsing a #decl, attaching the declarations
-# once the program is read, checking each fact against its declaration
-# and under -T requiring one, which can only refuse the fact or stop the
-# run, reporting a row a distinct relation states twice, which can only
-# stop the run, asking whether a relation is declared for the
+# table in BEGIN allows it: parsing a #decl, putting each fact whose
+# arguments are named in its declaration's column order once the program is
+# read, which states the row the names give or stops the run, attaching the
+# declarations once the program is read, checking each fact against its
+# declaration and under -T requiring one, which can only refuse the fact or
+# stop the run, reporting a row a distinct relation states twice, which can
+# only stop the run, asking whether a relation is declared for the
 # undefined-predicate warning and finding the domains declarations read
 # for the unused-predicate warnings, which can only silence one, filing
 # the declaration checks under their check points and running them at
@@ -20,6 +24,7 @@
 # -E, which only prints them, and the -v statistics.
 
 BEGIN {
+	may_call["END", "decl_name_facts"] = 1
 	may_call["END", "decl_resolve"] = 1
 	may_call["load_facts", "decl_fact_fits"] = 1
 	may_call["load_facts", "decl_fact_stated"] = 1

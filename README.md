@@ -514,9 +514,10 @@ and `#decl done one.` is `#decl done() one.`. A declaration applies to the
 predicate of its name and arity, and only declared relations are checked:
 a relation without a declaration takes any value in any column, as before.
 `#` followed directly by a name is a directive, `#decl` is the only one
-(`unknown directive '#define'`), and `:` and `..` stand only in a
-declaration. The type words are words only there: `symbol` stays usable as
-a predicate or a symbol.
+(`unknown directive '#define'`), `:` stands only in a declaration and
+before a fact's named argument (below), and `..` only in a declaration.
+The type words are words only there: `symbol` stays usable as a predicate
+or a symbol.
 
 After its columns, a declaration may list *multiplicity clauses*, separated
 by commas, that bound how many rows the relation has. The words are
@@ -590,6 +591,41 @@ is declared with 2 column(s), but the program uses priority/3`). A
 declaration whose name nothing uses is no error, and a declaration defines
 nothing: a declared relation that no fact or rule defines is empty, and
 reading it draws no undefined-predicate warning.
+
+**Named arguments.** A fact of a declared relation may give its arguments
+by column name, `column: term`, in any order:
+
+```prolog
+#decl register(id: symbol, device: symbol, address: integer, width: 1..32).
+
+register(id: mouse_y, device: iob, address: 0o764104, width: 16).
+register(width: 8, address: 0o764110, id: status, device: iob).
+register(keys, iob, 0o764100, 16).
+```
+
+The row is the one the positional fact would state, `register(mouse_y, iob,
+256068, 16)`, so the types, the clauses, `-T`, `-E` and every message that
+quotes a row see no difference. A column name is written as its
+declaration spells it, capitalized or not. All of a fact's arguments are
+named or none is, and a program may mix the two kinds fact by fact. The
+declaration may stand after the fact, or in a later file, as for its
+other uses. A value is a term, as in any fact; `width:-4` reads as a
+name followed by the rule's `:-`, so a negative value needs a space,
+`width: -4`. Only a fact names its arguments: in a rule's head, a body
+atom or a query a name is a syntax error (`named arguments stand only in
+a fact`).
+
+The argument names are checked as the fact is read: `register mixes named
+and positional arguments`, `register: column width is given twice`, and
+`write ': -' with a space; ':-' begins a rule's body`. The rest need the
+declaration, so they are checked once the whole program is read, at the
+fact: the relation must be declared (`register has no declaration, so
+its columns have no names`), each name must be one of its columns
+(`register has no column adress (its columns: id, device, address,
+width)`), and each column must be given (`register: column width is not
+given`, `register: columns address, width are not given`). Each of these
+stops the run at the first, in source order: like a fact with a variable,
+it is a mistake in how the program is written, not bad data.
 
 **`-T`** makes the declarations complete for every value a program states:
 each relation that at least one fact states must be declared, whether or
@@ -703,12 +739,15 @@ a value of reach (column name of seen/2)`).
 
 A declaration states that a relation exists and how it is used. It adds no
 rule and no fact, so deleting a declaration never changes the rows a
-program computes. What it can change is which diagnostics the program
-draws: the declaration's own checks go with it; under `-T` a stated
-relation left undeclared is an error; and two warnings a declaration
-silences come back. A declared relation is defined, so one with no facts
-and no rules in this run draws no undefined-predicate warning, and a
-relation whose rows a declaration's checks read is read, so one only used
+program computes: the run computes the same rows or, where a fact names
+its arguments, stops, since the names then have no columns. Renaming or
+reordering a declaration's columns changes which row a named fact states,
+which is what naming them means. What a declaration can change is which
+diagnostics the program draws: the declaration's own checks go with it;
+under `-T` a stated relation left undeclared is an error; and two warnings a
+declaration silences come back. A declared relation is defined, so one with
+no facts and no rules in this run draws no undefined-predicate warning, and
+a relation whose rows a declaration's checks read is read, so one only used
 that way draws no unused-predicate warning (see [Semantics](#semantics)).
 The checks read a relation as the domain of a column of a declared relation
 the program names, as the domain a `some per` or `one per` clause takes its
@@ -1032,7 +1071,8 @@ rules.dl:1:1: error: unsafe rule: variable 'X' in the head of p/1 is not bound b
 ```
 
 An error in the program stops the run at the first one; there is no error
-recovery. Errors in the data are listed in full, and then the run stops
+recovery. A fact whose named arguments do not fit its declaration is such
+an error. Errors in the data are listed in full, and then the run stops
 with status 1: every fact that does not fit its declaration, every
 restatement of a row of a `distinct` relation, every violation of a `#decl`
 due at a check point (see [The language](#the-language)), and every violated
@@ -1391,11 +1431,11 @@ with the file and line number each came from. All the real work happens in
    Adjacent string literals become one token there, at the first part's
    location, so the parser never sees the parts. The parser is recursive
    descent with one token of lookahead, and a second only to tell whether
-   a statement starts with a label and whether a literal that starts with a
-   name is an atom or an operand (`foo = X`, `n mod 2 = 1`). A literal that
-   starts with a function's name and `(` is told apart by a scan past the
-   parenthesized group, which stops at the end of the statement or at a
-   lexical error, left for the parser to
+   a statement starts with a label, whether a literal that starts with a name
+   is an atom or an operand (`foo = X`, `n mod 2 = 1`), and whether a head's
+   first argument is named. A literal that starts with a function's name and
+   `(` is told apart by a scan past the parenthesized group, which stops at
+   the end of the statement or at a lexical error, left for the parser to
    report in its turn; only those literals pay for it. So is an aggregate,
    by a scan past `V =`, the reducer's name and its arguments to the `{`,
    and on to the token after the `}`, which tells an aggregate alone from
@@ -1423,9 +1463,12 @@ with the file and line number each came from. All the real work happens in
    as 31 under some awks and as 0 under others; decimal digits, which every
    awk converts alike, keep its conversion.
 2. **Load facts** into the tuple store (below), once each declaration is
-   attached to the predicate of its name and arity. A fact that does not
-   fit its declaration is reported and not stored, and loading goes on;
-   the run stops after the checks due before stratum 0.
+   attached to the predicate of its name and arity. Before that, a fact
+   whose arguments are named, kept with its names in the order written,
+   has its row rebuilt in its declaration's column order: the declaration
+   may come later in the program, so the parser cannot do it. A fact that
+   does not fit its declaration is reported and not stored, and loading
+   goes on; the run stops after the checks due before stratum 0.
 3. **Check safety.** For each rule, collect every variable that some positive
    literal binds. A comparison or negation over those alone that cannot fail
    is a filter the planner may place among the positive literals. Every
@@ -1487,20 +1530,25 @@ same, as defense in depth, so no string can forge another row's key. And
 numbers are written with `%d`, exact on every integer in range, rather than
 leaving the spelling to the host awk.
 
-**Declarations steer nothing.** Loading checks each fact of a declared
-relation against its column types, the one function that stores a tuple
-checks a derived row the same way, the static
-checks read declared columns, and the domain and multiplicity checks run at
-check points between the strata; nothing that plans or evaluates reads a
-declaration, and `make lint` checks that only the store and functions named
-`decl_*` or `static_*` do, and that a `decl_*` function is called elsewhere
-only to parse a declaration, attach it, run a check point, report `-v`
-statistics, check each fact against its declaration and under `-T`
-require one, under `-E` write the
-declared relations out, and, for the two
-warnings about predicates, ask whether a relation is declared and find the
-relations their checks read as domains. Each of these can only refuse or
-report, so deleting a declaration never changes the rows a run computes. It
+**Declarations steer nothing but named facts.** Once the program is read,
+each fact whose arguments are named has its row put in its declaration's
+column order, before anything else reads the fact. Loading checks each fact
+of a declared relation against its column types, the one function that
+stores a tuple checks a derived row the same way, the static checks read
+declared columns, and the domain and multiplicity checks run at check points
+between the strata; nothing that plans or evaluates reads a declaration, and
+`make lint` checks that only the store and functions named `decl_*` or
+`static_*` do, and that a `decl_*` function is called elsewhere only to
+parse a declaration, order the named facts, attach the declarations, run a
+check point, report `-v` statistics, check each fact against its declaration
+and under `-T` require one, under `-E` write the declared relations out,
+and, for the two warnings about predicates, ask whether a relation is
+declared and find the relations their checks read as domains. Each of these
+but the ordering can only refuse or report, and the ordering states the row
+the names give or stops the run, so deleting a declaration never changes the
+rows a run computes: the run computes the same rows or, where a fact names
+its arguments, stops. Renaming or reordering a declaration's columns changes
+which row a named fact states, which is what naming them means. Deleting one
 can remove the declaration's own errors and add others: under `-T` deleting
 a stated relation's declaration is an error of its own; deleting the
 declaration of a relation with no facts and no rules brings back its

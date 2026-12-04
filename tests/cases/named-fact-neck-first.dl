@@ -1,0 +1,3 @@
+% The neck right after the first name is caught the same way.
+#decl register(offset: integer, id: symbol).
+register(offset:-4, id: a).

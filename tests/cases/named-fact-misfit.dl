@@ -1,0 +1,8 @@
+% A named fact that does not fit its declaration draws the messages a
+% positional one does, quoting the row in column order; each misfit is
+% listed and the run stops before evaluation.
+#decl register(id: symbol, width: 1..32, read: string).
+register(width: 40, read: "r", id: a).
+register(read: x, id: b, width: 8).
+register(c, 40, "r").
+register(I, W, R)?

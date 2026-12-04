@@ -1,0 +1,1 @@
+named-fact-undeclared.dl:4:1: error: register has no declaration, so its columns have no names

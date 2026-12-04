@@ -32,6 +32,7 @@ END {
 	if (dying)
 		exit exit_code
 	parse_all()
+	decl_name_facts()
 	decl_resolve()
 	load_facts()
 	check_program()
@@ -586,9 +587,10 @@ function lex_peek() {
 # The kind of the token after the lookahead, with its text in pk2_text, for
 # the places the grammar needs two: whether a statement begins with a label,
 # "name ::", whether a literal that begins with a name is an atom or an
-# operand, "foo = X" or "n mod 2", and whether a name in an expression is a
-# call.  The scanner is a function of the cursor alone, so it runs ahead and
-# the cursor and the lookahead slot are put back afterwards.  A lexical error
+# operand, "foo = X" or "n mod 2", whether a name in an expression is a
+# call, and whether a head's first argument is named, "column :".  The
+# scanner is a function of the cursor alone, so it runs ahead and the
+# cursor and the lookahead slot are put back afterwards.  A lexical error
 # in that second token stops the run here rather than in the parser a step
 # later, with the same message, since the parser scans that token next
 # either way.
@@ -1371,12 +1373,19 @@ function parse_label(r) {
 # head_assign() moves into the body.  The folds take the positions after the
 # head's own, 2 to n, so then the body begins after them.  A fact holds terms
 # only: it states a row as written, and every check of a fact reads it so.
+#
+# A head's arguments may be named (parse_arg_name()); only a fact may keep
+# them, since only a fact states a row its declaration can put in order.
 function parse_headed(r,   k, n) {
 	parse_head = 1
 	head_expr_k = 0
+	head_named = 0
 	n = parse_literal(r, 1)
 	parse_head = 0
 	k = lex_peek()
+	if (head_named && (k == ":-" || k == "," || k == "?"))
+		die(source_where(head_named_line, head_named_col),
+			"syntax error: named arguments stand only in a fact")
 	if (k == ":-") {
 		lex_next()
 		if (rule_lit_kind[r, 1] != 1)
@@ -1543,6 +1552,13 @@ function head_assign(r, n,   k, j, s) {
 # diagnostics that point at where a relation is first stated:
 # pred_first_fact[p] is that fact, pred_rules_before[p] counts the rules
 # before it, and stated_pred[1..stated_n] lists the predicates by it.
+#
+# A fact whose arguments are named is stored in the order written, its
+# predicate taking the arity written, and its names are kept as
+# fact_names[f], joined by SUBSEP; named_fact[1..named_fact_n] lists those
+# facts in source order.  Its declaration may come later in the program, so
+# decl_name_facts() puts the row in column order once every statement is
+# read.
 function fact_store(r,   p, n, k, name, argv) {
 	p = rule_head_pred[r]
 	n = rule_head_arity[r]
@@ -1561,6 +1577,13 @@ function fact_store(r,   p, n, k, name, argv) {
 	fact_key[fact_n] = tuple_key(p, n, argv)
 	fact_line[fact_n] = rule_line[r]
 	fact_col[fact_n] = rule_col[r]
+	if (head_named) {
+		name = head_arg_name[1]
+		for (k = 2; k <= n; k++)
+			name = name SUBSEP head_arg_name[k]
+		fact_names[fact_n] = name
+		named_fact[++named_fact_n] = fact_n
+	}
 	rule_n--
 	if (!(p in pred_first_fact)) {
 		pred_first_fact[p] = fact_n
@@ -1798,17 +1821,40 @@ function atom_not_call(r, i, name, ln, col) {
 
 # atom := IDENT [ "(" [term ("," term)*] ")" ]   -- the name is already read.
 # The caller has set rule_lit_kind, which the mask depends on.
-function parse_atom(r, i, name, ln, col,   argc, k, mask) {
+#
+# The atom that may be a head may name its arguments, "column: term": a
+# name followed by ":" before the first argument says so, and then every
+# argument must be named.  Otherwise none may be, so a ":" after a later
+# argument mixes the two kinds.  Only the first argument is looked at
+# twice, so a positional fact pays for one token's lookahead at most.
+function parse_atom(r, i, name, ln, col,   argc, k, mask, head) {
 	argc = 0
+	head = i == 1 && parse_head
 	if (lex_peek() == "(") {
 		lex_next()
 		if (lex_peek() == ")") {
 			lex_next()
 		} else {
+			if (head && (pk_kind == "IDENT" || pk_kind == "VAR")) {
+				k = lex_peek2()
+				if (k == ":" || k == ":-") {
+					head_named = 1
+					head_named_line = pk_ln
+					head_named_col = pk_col
+					head_named_stamp++
+				}
+			}
 			for (;;) {
 				argc++
-				if (i == 1 && parse_head) {
+				if (head) {
+					if (head_named)
+						parse_arg_name(name, argc)
 					parse_head_term(r, argc)
+					if (!head_named && lex_peek() == ":")
+						die(source_where(head_term_line[argc],
+							head_term_col[argc]), "syntax " \
+							"error: " name " mixes named " \
+							"and positional arguments")
 				} else {
 					parse_atom_term(r, i, name, ln, col)
 					term_kind[r, i, argc] = pt_kind
@@ -1851,18 +1897,51 @@ function parse_head_term(r, k) {
 		head_expr_k = k
 }
 
+# "column :" before argument k of a head whose arguments are named, pred
+# being the atom's name.  The name goes to head_arg_name[k], for
+# fact_store(); head_name_seen marks the names this head has given, by the
+# stamp parse_atom() gives each named head, so a repeat costs one lookup.
+#
+# The lexer reads ":-" as the rule's neck wherever it stands, so "width:-4"
+# is a name and a neck; the error says how to write what was meant.
+function parse_arg_name(pred, k,   ln, col, name) {
+	lex_peek()
+	ln = pk_ln
+	col = pk_col
+	if (pk_kind == "IDENT" || pk_kind == "VAR") {
+		lex_next()
+		name = tok_text
+		if (lex_peek() == ":-")
+			die(source_where(pk_ln, pk_col), "syntax error: write " \
+				"': -' with a space; ':-' begins a rule's body")
+	}
+	if (pk_kind != ":")
+		die(source_where(ln, col), "syntax error: " pred " mixes " \
+			"named and positional arguments")
+	lex_next()
+	if ((name in head_name_seen) && head_name_seen[name] == head_named_stamp)
+		die(source_where(ln, col), "error: " pred ": column " name \
+			" is given twice")
+	head_name_seen[name] = head_named_stamp
+	head_arg_name[k] = name
+}
+
 # One argument of an atom, which is a term: a parenthesis, an operator or a
 # call there would make it an expression, which only an operand may be.
 # When an operator or a comparator follows the atom's group, as in
 # "foo(X + 1) > 2", the whole was meant as a call, and that is the error.
-# The atom's own name and place come along for that message.
+# The atom's own name and place come along for that message.  A ":" after
+# the term was meant to name it, which only a fact may do.
 function parse_atom_term(r, i, name, ln, col,   tln, tcol, k2) {
 	lex_peek()
 	tln = pk_ln
 	tcol = pk_col
 	if (pk_kind != "(") {
 		parse_term(r)
-		if (lex_peek() != "(" && !operator_p(pk_kind, pk_text))
+		if (lex_peek() == ":")
+			die(source_where(tln, tcol), "syntax error: named " \
+				"arguments stand only in a fact")
+		if (pk_kind != "(" && !operator_p(pk_kind, pk_text))
 			return
 	}
 	k2 = lex_after_group(pk_kind == "(" ? 2 : 1)
@@ -2282,13 +2361,18 @@ function expect(kind, what) {
 # A declaration names a relation's columns and gives each a type.  It adds no
 # rule and no fact, and nothing that plans or evaluates reads it: the decl_*
 # arrays are read only by tuple_add() and the functions named decl_* and
-# static_* (make lint checks it), each of which can only refuse or report.
-# So deleting a declaration from a program that runs never changes its
-# result.
+# static_* (make lint checks it).  Each of those can only refuse or report,
+# except decl_name_facts(), which puts the arguments of a fact that names
+# them in column order.  So deleting a declaration from a program that runs
+# never changes the rows it computes: the run computes the same rows or,
+# where a fact names its columns, stops.  Renaming or reordering a
+# declaration's columns changes which row such a fact states, which is what
+# naming them means.
 #
 #	decl_name[d], decl_arity[d], decl_by_name[name]
 #	decl_where[d]		where its #decl is written
 #	decl_col_name[d, k]	column k's name
+#	decl_col_at[d, name]	the column of that name
 #	decl_col_base[d, k]	"n", "s" or "q": the type tag its values carry
 #	decl_col_ranged[d, k]	set for an interval column, which has
 #	decl_col_lo[d, k], decl_col_hi[d, k]	its bounds; a plain integer
@@ -2481,6 +2565,7 @@ function decl_parse_column(d, k, seen) {
 			"error: column name repeats: " tok_text)
 	seen[tok_text] = 1
 	decl_col_name[d, k] = tok_text
+	decl_col_at[d, tok_text] = k
 	expect(":", "':'")
 	if (lex_peek() == "-" || pk_kind == "INT") {
 		decl_parse_interval(d, k)
@@ -2523,6 +2608,61 @@ function decl_parse_bound() {
 			"integer, found " token_desc(pk_kind, pk_text))
 	parse_term(0)
 	return substr(pt_val, 3) + 0
+}
+
+# Once every statement is parsed, puts the row of each fact whose arguments
+# are named in the order of its declaration's columns, and checks that the
+# names are those columns, each given once (parse_arg_name() refuses a
+# repeat).  A relation is declared at most once whatever its arity, so the
+# name alone finds the declaration.  A fact whose names do not fit stops the
+# run, at the first in source order: it is a mistake in how the fact is
+# written, not bad data, and its predicate has the arity written, which no
+# later stage may see.  This runs before decl_resolve(), which would
+# otherwise report that arity as a use of the relation.
+function decl_name_facts(   i, f, p, d, n, j, k, names, argv, row, given,
+    missing, m) {
+	for (i = 1; i <= named_fact_n; i++) {
+		f = named_fact[i]
+		p = fact_pred(f)
+		if (!(pred_name[p] in decl_by_name))
+			die(statement_where(-f), "error: " pred_name[p] " has no " \
+				"declaration, so its columns have no names")
+		d = decl_by_name[pred_name[p]]
+		n = split(fact_names[f], names, SUBSEP)
+		fact_row(f, argv)
+		for (j = 1; j <= n; j++) {
+			if (!((d, names[j]) in decl_col_at))
+				die(statement_where(-f), "error: " decl_name[d] \
+					" has no column " names[j] " (" \
+					decl_column_list(d) ")")
+			k = decl_col_at[d, names[j]]
+			row[k] = argv[j]
+			given[k] = i
+		}
+		if (n < decl_arity[d]) {
+			missing = ""
+			m = 0
+			for (k = 1; k <= decl_arity[d]; k++)
+				if (!(k in given) || given[k] != i)
+					missing = missing (m++ ? ", " : "") \
+						decl_col_name[d, k]
+			die(statement_where(-f), "error: " decl_name[d] ": " \
+				(m > 1 ? "columns " missing " are" : \
+				"column " missing " is") " not given")
+		}
+		fact_key[f] = tuple_key(p, n, row)
+		delete fact_names[f]
+	}
+}
+
+# The columns of declaration d, as a message lists them.
+function decl_column_list(d,   text, k) {
+	if (decl_arity[d] == 0)
+		return "it has no columns"
+	text = "its columns: " decl_col_name[d, 1]
+	for (k = 2; k <= decl_arity[d]; k++)
+		text = text ", " decl_col_name[d, k]
+	return text
 }
 
 # Once every statement is parsed, gives each domain-typed column its base

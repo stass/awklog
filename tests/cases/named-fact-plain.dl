@@ -1,0 +1,13 @@
+% named-fact, written with positional arguments only: its -E output is the
+% same, byte for byte.
+register(mouse_y, iob, 0o764104, 16, -4, "Bits 11-0 the Y counter").
+register(status, iob, 0o764110, 8, 0, "status").
+register(keys, iob, 0o764100, 16, 2, "keys").
+device(iob, 3).
+device(cpu, 0).
+flag(1).
+
+#decl device(name: symbol, slot: 0..7).
+#decl register(id: symbol, device: device, address: integer, Width: 1..32,
+               offset: integer, read: string).
+#decl flag(on: 0..1).
