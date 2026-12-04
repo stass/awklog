@@ -1,0 +1,4 @@
+% The value of shr is an integer that is not negative.
+p(-8).
+q(R) :- p(V), R = shr(V, 1).
+q(R)?

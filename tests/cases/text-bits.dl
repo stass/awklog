@@ -1,0 +1,11 @@
+% band, bor and bxor combine the bits of two integers from 0 to 2^53 - 1.
+% The values hold every width from one bit to all 53, powers of two and
+% their neighbours, and an alternating pair (6004799503160661 has every
+% even bit, 3002399751580330 every odd one), so the AND of that pair is 0
+% and its OR and exclusive OR are both 2^53 - 1.
+v(0). v(1). v(15). v(16). v(255). v(256). v(65535).
+v(4294967296). v(4503599627370496).
+v(6004799503160661). v(3002399751580330). v(9007199254740991).
+b(A, B, X, Y, Z) :- v(A), v(B),
+    X = band(A, B), Y = bor(A, B), Z = bxor(A, B).
+b(A, B, X, Y, Z)?

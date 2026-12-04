@@ -1,0 +1,14 @@
+% shl multiplies by 2^N and shr divides by it, rounding down, for N from 0
+% to 53.  shr drops the bits it shifts out, so a shift by 53 clears every
+% bit; shl may shift 0 by 53, and fills the range to its top without
+% leaving it.
+v(0). v(5). v(4503599627370495). v(9007199254740991).
+s(L1, L2, L3, L4, R1, R2, R3) :-
+    L1 = shl(0, 53), L2 = shl(1, 52), L3 = shl(4503599627370495, 1),
+    L4 = shl(9007199254740991, 0),
+    R1 = shr(9007199254740991, 52), R2 = shr(9007199254740991, 53),
+    R3 = shr(5, 1).
+s(L1, L2, L3, L4, R1, R2, R3)?
+% A shift by 0 keeps every value.
+same(A) :- v(A), shr(A, 0) = A, shl(A, 0) = A.
+same(A)?

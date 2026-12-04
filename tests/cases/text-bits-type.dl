@@ -1,0 +1,5 @@
+% The operands of bxor are integers; a string fails the evaluation even
+% when it spells one, which integer() converts.
+p("7").
+q(R) :- p(V), R = bxor(1, V).
+q(R)?

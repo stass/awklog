@@ -64,7 +64,12 @@ empty=0
 failing=0
 nawks=0
 # Totals of the generator's own summary line, to show what the run covered.
-tally="facts=0 rules=0 recursive=0 negations=0 comparisons=0 arithmetic=0 text=0 aggregates=0 numeric=0"
+tally="facts=0 rules=0 recursive=0 negations=0 comparisons=0 arithmetic=0 bits=0 text=0 aggregates=0 numeric=0"
+
+# The evaluation failures a generated program may meet: arithmetic and the
+# bit operations on a bad operand or a result out of range.
+evalfail=':[0-9]+:[0-9]+: error: (integer overflow|division by zero'
+evalfail="$evalfail|((first|second) )?operand of|(value|count) of sh[lr])"
 
 fail() {
 	failed=$((failed + 1))
@@ -124,7 +129,7 @@ while [ "$seed" -le "$last" ]; do
 			fi
 			# The location prefix holds the program's path, the same
 			# for every run of this seed, so it is matched loosely.
-			if grep -v -E ':[0-9]+:[0-9]+: error: (integer overflow|division by zero|operand of)' \
+			if grep -v -E "$evalfail" \
 			    "$tmp/err.$mode" > "$tmp/other"; then
 				fail "$awkcmd -D $mode" \
 					"wrote a diagnostic other than an evaluation failure" \

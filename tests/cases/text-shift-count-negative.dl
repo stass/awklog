@@ -1,0 +1,4 @@
+% A shift count is not negative: shr does not shift left.
+p(-1).
+q(R) :- p(N), R = shr(8, N).
+q(R)?

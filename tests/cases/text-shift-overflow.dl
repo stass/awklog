@@ -1,0 +1,4 @@
+% shl fails when a set bit would leave the exact integer range.
+p(53).
+q(R) :- p(N), R = shl(1, N).
+q(R)?

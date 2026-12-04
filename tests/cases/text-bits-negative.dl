@@ -1,0 +1,5 @@
+% The operands of band are integers that are not negative; a negative one
+% fails the evaluation rather than standing for a two's complement.
+p(-1).
+q(R) :- p(V), R = band(V, 3).
+q(R)?

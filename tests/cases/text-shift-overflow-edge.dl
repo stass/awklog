@@ -1,0 +1,4 @@
+% 2^53 is a double, but one past the exact range, so shl refuses it.
+p(4503599627370496).
+q(R) :- p(V), R = shl(V, 1).
+q(R)?

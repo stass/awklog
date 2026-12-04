@@ -32,6 +32,9 @@
 #	- arithmetic: comparisons with an expression of one or two
 #	  operators on one side, over bound variables and small integer
 #	  constants, sometimes with the second operation in parentheses;
+#	- bit operations: comparisons with a call of band, bor, bxor, shl
+#	  or shr on one side, over bound variables and constants from 0 to
+#	  2^53 - 1, with shift counts from 0 to 54;
 #	- text functions: comparisons with a call of one of them on one
 #	  side, over bound variables and constants of any type; substr
 #	  takes small integer constants, so no call fails;
@@ -42,7 +45,9 @@
 #	  run, and the result is bound for what follows;
 #	- programs that fail at run time on purpose: a divisor drawn from
 #	  data that holds 0, an operand bound to a symbol or a string, and
-#	  now and then a factor of 2^52, which overflows.  The driver
+#	  now and then a factor of 2^52, which overflows; a bit operation on
+#	  a negative integer, a symbol or a string, a shift by 54, and a shl
+#	  of a wide value.  The driver
 #	  checks that such a run fails under every engine and awk alike;
 #	- a query or two at random, then one for each derived predicate that
 #	  no rule or query reads yet, so that awklog has no unused predicate
@@ -117,10 +122,10 @@ BEGIN {
 			emit(atom(p, query_vars(p)) "?")
 
 	printf "%% gen seed=%d numeric=%d facts=%d rules=%d recursive=%d " \
-		"negations=%d comparisons=%d arithmetic=%d text=%d " \
+		"negations=%d comparisons=%d arithmetic=%d bits=%d text=%d " \
 		"aggregates=%d\n", seed, numeric, stat_facts, stat_rules,
 		stat_recursive, stat_negations, stat_comparisons,
-		stat_arithmetic, stat_text, stat_aggregates
+		stat_arithmetic, stat_bits, stat_text, stat_aggregates
 	for (i = 1; i <= out_n; i++)
 		print out[i]
 }
@@ -231,6 +236,33 @@ function arith_expr(   ops, left, op) {
 	return arith_operand() " " op " (" left ")"
 }
 
+# An operand of a bit operation: a bound variable, which in a numeric
+# program may hold a negative integer and in a mixed one a symbol or a
+# string, so that some calls fail on purpose; else a constant that is
+# either small or at a power of two that matters to the exact range.
+function bits_operand(   c) {
+	if (nbound > 0 && rnd(3) != 0)
+		return bound[1 + rnd(nbound)]
+	split("0 1 255 65535 4294967296 4503599627370496 9007199254740991",
+		c, " ")
+	return c[1 + rnd(7)]
+}
+
+# A call of one of the five bit operations.  A shift count is a bound
+# variable or a constant from 0 to 54, one past the largest legal count,
+# and a shl of a wide value overflows, so these fail at times too.
+function bits_call(   f, names, n) {
+	split("band bor bxor shl shr", names, " ")
+	f = 1 + rnd(5)
+	if (f <= 3)
+		return names[f] "(" bits_operand() ", " bits_operand() ")"
+	if (nbound > 0 && rnd(4) == 0)
+		n = bound[1 + rnd(nbound)]
+	else
+		n = rnd(55)
+	return names[f] "(" bits_operand() ", " n ")"
+}
+
 # A call of a text function over bound variables and constants.  Every one
 # takes any value, and substr's positions are small integers, some outside
 # the text, so a call never fails.  is_symbol and is_integer of a plain term
@@ -316,9 +348,17 @@ function emit_rule(h, base_case,   lv, npos, nneg, ncmp, i, k, p, args, t,
 	# string and fails the run, so those get fewer.
 	for (i = 1; i <= ncmp; i++) {
 		if (rnd(numeric ? 2 : 6) == 0) {
-			lit[++nlit] = arith_expr() " " ops[1 + rnd(nops)] " " \
-				bound_term()
-			stat_arithmetic++
+			# A bit operation takes a share of the arithmetic, since
+			# both fail on the same kinds of operand.
+			if (rnd(4) == 0) {
+				lit[++nlit] = bits_call() " " \
+					ops[1 + rnd(nops)] " " bound_term()
+				stat_bits++
+			} else {
+				lit[++nlit] = arith_expr() " " \
+					ops[1 + rnd(nops)] " " bound_term()
+				stat_arithmetic++
+			}
 		} else if (rnd(5) == 0) {
 			# Out of the plain comparisons, so arithmetic keeps its
 			# share.

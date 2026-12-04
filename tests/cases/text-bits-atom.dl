@@ -1,0 +1,7 @@
+% The names of the bit operations are not reserved: band(a, 1) is a fact
+% and shl(X, Y) an atom, and calls of both stand beside them in one rule.
+band(a, 1).
+band(b, 6).
+shl(X, Y) :- band(X, Y).
+m(X, M, S) :- shl(X, Y), M = band(Y, 3), S = shl(Y, 2).
+m(X, M, S)?

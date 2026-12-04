@@ -248,6 +248,8 @@ comparison only tests.
 
 **Text functions.** An expression may also call a function on the text of
 a value: a string's bytes, a symbol's spelling, or an integer's digits.
+The bitwise functions `band`, `bor`, `bxor`, `shl` and `shr` work on the
+integer itself, not on its text.
 
 | call | result |
 |---|---|
@@ -258,6 +260,8 @@ a value: a string's bytes, a symbol's spelling, or an integer's digits.
 | `index(A, B)` | the integer position of the first B's text in A's text, `0` if absent, `1` if B's text is empty |
 | `min(A, B)`, `max(A, B)` | the lesser or greater of two values by the order comparisons use (see Semantics); either may be of any type |
 | `hex(V, W)` | the string of V's lowercase hexadecimal digits, padded with zeros on the left to at least W digits; V an integer from 0 to 2⁵³ − 1, W from 1 to 16 |
+| `band(A, B)`, `bor(A, B)`, `bxor(A, B)` | the integer whose bits are the AND, the OR or the exclusive OR of the bits of A and B; A and B integers from 0 to 2⁵³ − 1 |
+| `shl(A, N)`, `shr(A, N)` | the integer A shifted left or right by N bits, `A * 2^N` or `A / 2^N` rounded down; A an integer from 0 to 2⁵³ − 1, N from 0 to 53 |
 | `symbol(V)` | the symbol V spells: V a symbol, which is its own value, or a string the lexer would read as a symbol |
 | `is_symbol(V)` | the integer `1` when `symbol(V)` accepts V, else `0` |
 | `integer(V)` | the integer V spells: V an integer, which is its own value, or a string the lexer would read as an integer literal; within ±(2⁵³ − 1) |
@@ -270,11 +274,14 @@ setting(K, V) :- line(S), I = index(S, "="), I > 0,
     K = substr(S, 1, I - 1), V = substr(S, I + 1, length(S) - I).
 next_port(M) :- setting("port", V), M = integer(V) + 1.
 rgb(C, S) :- color(C, R, G, B), S = cat(hex(R, 2), hex(G, 2), hex(B, 2)).
+group_bits(F, G) :- file(F, Mode), G = band(shr(Mode, 3), 7).
 ```
 
 The third rule splits `"port=8080"` into the strings `"port"` and
 `"8080"`, the fourth reads `"8080"` as the integer `8080` and gives
-`8081`, and the last spells `color(tan, 210, 180, 140)` as `"d2b48c"`.
+`8081`, the fifth spells `color(tan, 210, 180, 140)` as `"d2b48c"`, and
+the last reads the group's three permission bits out of a file mode: `4`
+from `file(notes, 420)`, mode 644 in octal.
 A result of `cat`, `upper`, `lower`, `substr` or `hex` is always a string,
 never the symbol or integer its text spells: `cat(1, 2)` is `"12"`, not
 `12`; `symbol` and `integer` convert it.
@@ -333,13 +340,27 @@ from 0 to 2⁵³ − 1 and its width one from 1 to 16, or the call fails the
 same way: `value of hex is -1, not from 0 to 9007199254740991`, `width of
 hex is 17, not from 1 to 16`. A value with more digits than the width keeps
 them all, so `hex(4096, 1)` is `"1000"`. `symbol` fails as described
-above. Every other argument may be any value, so no other call
-fails, except one whose result would be longer than 65,536 bytes: `string
-longer than 65536 bytes`. Calls nest like parentheses, toward the same depth
-limit (see [Limits](#limits)), and a `_` cannot be an argument. Calling a
-function with the wrong number of arguments (`substr takes 3 arguments, not
-2`), or a name that is no function (`unknown function 'reverse'`), is a
-syntax error.
+above, and the bitwise functions as described below. Every other argument
+may be any value, so no other call fails, except one whose result would be
+longer than 65,536 bytes: `string longer than 65536 bytes`. Calls nest like
+parentheses, toward the same depth limit (see [Limits](#limits)), and a `_`
+cannot be an argument. Calling a function with the wrong number of
+arguments (`substr takes 3 arguments, not 2`), or a name that is no
+function (`unknown function 'reverse'`), is a syntax error.
+
+The operands of `band`, `bor` and `bxor`, and the value `shl` or `shr`
+shifts, must be integers from 0 to 2⁵³ − 1, and a shift count one from 0
+to 53. Anything else fails the run where the call is written: `first
+operand of band is -1, not from 0 to 9007199254740991`, `second operand of
+bxor is the string "7"`, `count of shl is 54, not from 0 to 53`. A string
+is refused even when it spells an integer; `integer` converts it. `shr`
+drops the bits it shifts out, so `shr(A, 53)` is `0`. `shl` fails when a
+set bit would leave the range, `integer overflow: shl(1, 53)`, so
+`shl(0, 53)` is `0` but `shl(4503599627370496, 1)`, which is 2⁵³, fails.
+There is no bitwise NOT: an integer has no word width for it to complement
+within, and the negative numbers it would give are no operands. Flip the
+low `W` bits with `bxor(A, shl(1, W) - 1)` for `W` up to 52, or all 53 with
+`bxor(A, 9007199254740991)`.
 
 The function names are not reserved. A literal that begins with one and
 `(` is a call only when a comparator or an operator follows the closing
@@ -699,7 +720,9 @@ The guard rules under Semantics below give the exact order.
   under [The language](#the-language): `substr` on a position or length
   that is no such integer, `hex` on a value or width outside its range,
   `symbol` on a value that spells no symbol, `integer` on one that spells
-  no integer within that range, and `cat`, `upper`, `lower`
+  no integer within that range, `band`, `bor`, `bxor`, `shl` and `shr` on
+  an operand or a count outside its range, `shl` on a result beyond that
+  range, and `cat`, `upper`, `lower`
   or `substr` on a result longer than 65,536 bytes. An aggregate fails when `sum` meets a value that is no such
   integer or reaches a total beyond that range (its partial sums may pass
   it, in whatever order the rows come), and when `join` would build a
@@ -1472,6 +1495,9 @@ reads nothing it derives never enters the loop.
 - An interactive mode. `-q`, `-v` and repeated runs cover the same ground,
   and keeping the engine batch-only means an error always ends the run.
 - Floating point.
+- A bitwise NOT, and bit operations on negative integers. Both need a word
+  width, which an integer here does not have; `bxor` with a mask of the
+  width wanted complements within it.
 - JSON output.
 - Types for undeclared relations, or types that flow through expressions
   and assignments. Inferring them needs a fixpoint over the rules whose

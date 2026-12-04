@@ -1,0 +1,1 @@
+text-shift-overflow-edge.dl:3:19: error: integer overflow: shl(4503599627370496, 1)

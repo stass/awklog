@@ -1,0 +1,21 @@
+% Every bit of a result of band, bor and bxor agrees with the bits of its
+% operands, each read with / and mod, over every pair of the values and
+% every bit from 0 to 52: an AND bit is the product of the two operand
+% bits, an OR bit their sum less that product, an exclusive OR bit their
+% sum mod 2.  shr(A, K) mod 2 is bit K of A, and shl(1, K) is the power
+% of two that the recursive rule below doubles its way to.  agree counts
+% the rows where everything holds, and must equal the count of all rows.
+v(0). v(1). v(10). v(255). v(4294967296). v(1234567890123456).
+v(6004799503160661). v(9007199254740991).
+pow(0, 1).
+pow(K1, P1) :- pow(K, P), K < 52, K1 = K + 1, P1 = P * 2.
+row(A, B, K) :- v(A), v(B), pow(K, _).
+ok(A, B, K) :- v(A), v(B), pow(K, P),
+    X = (A / P) mod 2, Y = (B / P) mod 2,
+    (band(A, B) / P) mod 2 = X * Y,
+    (bor(A, B) / P) mod 2 = X + Y - X * Y,
+    (bxor(A, B) / P) mod 2 = (X + Y) mod 2,
+    shr(A, K) mod 2 = X, shl(1, K) = P.
+check(All, Agree) :- All = count { row(_, _, _) },
+    Agree = count { ok(_, _, _) }.
+check(All, Agree)?

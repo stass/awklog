@@ -64,7 +64,7 @@ END {
 
 # ---------------------------------------------------------------- options ---
 
-function init(   code) {
+function init(   code, n, x, y) {
 	# Belt and braces only: POSIX converts an integral value with %d and
 	# consults CONVFMT just for the rest, and the language has no
 	# non-integral values to reach it.  Numbers that go into tuple keys are
@@ -216,6 +216,11 @@ function init(   code) {
 	FUNCTION_ARITY["is_symbol"] = 1
 	FUNCTION_ARITY["integer"] = 1
 	FUNCTION_ARITY["is_integer"] = 1
+	FUNCTION_ARITY["band"] = 2
+	FUNCTION_ARITY["bor"] = 2
+	FUNCTION_ARITY["bxor"] = 2
+	FUNCTION_ARITY["shl"] = 2
+	FUNCTION_ARITY["shr"] = 2
 	# The calls that cannot fail over a plain term, which the planner runs
 	# with the tests that cannot fail (see operand_total()).
 	TOTAL_CALL["is_symbol"] = 1
@@ -223,6 +228,25 @@ function init(   code) {
 	# The widest field hex pads to: the 16 digits of a 64-bit word, which
 	# covers the 14 that INT_EXACT_MAX takes; cat builds a wider one.
 	HEX_WIDTH_MAX = 16
+	# A shift moves bits by up to the 53 an exact integer has, so shr can
+	# clear all of them.  POW2[n] is 2^n, built by doubling so that no
+	# awk's ^ is involved; POW2[53] is one past INT_EXACT_MAX and is only
+	# ever a multiplier or a divisor.
+	SHIFT_MAX = 53
+	POW2[0] = 1
+	for (n = 1; n <= SHIFT_MAX; n++)
+		POW2[n] = 2 * POW2[n - 1]
+	# NIBBLE_AND[x, y] is the AND of two hexadecimal digits, which
+	# bits_and() combines a digit at a time.  The AND of two numbers is
+	# twice the AND of their halves, plus 1 when both are odd; the halves
+	# of x and y come earlier in this order, except for 0 and 0, which is
+	# set first.
+	NIBBLE_AND[0, 0] = 0
+	for (x = 0; x < 16; x++)
+		for (y = 0; y < 16; y++)
+			NIBBLE_AND[x, y] = \
+			    2 * NIBBLE_AND[int(x / 2), int(y / 2)] + \
+			    (x - 2 * int(x / 2)) * (y - 2 * int(y / 2))
 	case_probed = 0
 	# The reducers of an aggregate, with their number of arguments.  A
 	# reducer's name is a word of the language only before its braces, so
@@ -4589,6 +4613,10 @@ function call_apply(e, j, op, stack, base, argc,   a, b) {
 		return text_integer(e, j, a)
 	if (op == "is_integer")
 		return value_encode("n", spells_integer(a))
+	if (op == "band" || op == "bor" || op == "bxor")
+		return bits_logic(e, j, op, a, b)
+	if (op == "shl" || op == "shr")
+		return bits_shift(e, j, op, a, b)
 	# min and max take the order comparisons use, so they apply to any
 	# two values: an integer is below every symbol, a symbol below every
 	# string.
@@ -4748,8 +4776,8 @@ function text_index(v, t,   needle) {
 # division by 16 and int() of the quotient are exact, so every awk spells
 # them alike.
 function text_hex(e, j, v, width_v,   x, width, digits, d) {
-	x = hex_operand(e, j, v, "value of hex", 0, INT_EXACT_MAX)
-	width = hex_operand(e, j, width_v, "width of hex", 1, HEX_WIDTH_MAX)
+	x = ranged_operand(e, j, v, "value of hex", 0, INT_EXACT_MAX)
+	width = ranged_operand(e, j, width_v, "width of hex", 1, HEX_WIDTH_MAX)
 	digits = ""
 	do {
 		d = x - 16 * int(x / 16)
@@ -4762,9 +4790,12 @@ function text_hex(e, j, v, width_v,   x, width, digits, d) {
 }
 
 # The integer an encoded value holds, or a failure naming its role (what)
-# when it is no integer from low to high.  One message covers both ends of
-# the range, since a too-small and a too-large value need the same fix.
-function hex_operand(e, j, v, what, low, high,   x) {
+# when it is no integer from low to high: an argument of hex, or of a bit
+# operation, that only a range makes meaningful.  One message covers both
+# ends of the range, since a too-small and a too-large value need the same
+# fix.  A string is refused even when it spells an integer, which integer()
+# converts.
+function ranged_operand(e, j, v, what, low, high,   x) {
 	if (substr(v, 1, 1) != "n")
 		fail(e, j, what " is the " value_noun(v))
 	x = substr(v, 3) + 0
@@ -4772,6 +4803,77 @@ function hex_operand(e, j, v, what, low, high,   x) {
 		fail(e, j, what " is " number_text(x) ", not from " \
 			number_text(low) " to " number_text(high))
 	return x
+}
+
+# --------------------------------------------------------- bit operations ---
+#
+# band, bor, bxor, shl and shr work on an integer itself, as a row of 53
+# bits, not on its text.  No awk has portable bit operators (gawk's and() and
+# the like are missing from the others, and mawk refuses to load a program
+# that calls one), so the bits come from arithmetic that stays exact: every
+# operand is from 0 to 2^53 - 1, a division by a power of two only changes a
+# double's exponent, and int() of a quotient that is not negative rounds it
+# down.  Negative operands are refused rather than read as two's
+# complement, which would need a word width that an integer here does not
+# have.  band and shr give at most their first operand, and bor and bxor
+# only bits below 2^53, so shl's is the one result that can leave the exact
+# range, and the only one that int_exact() checks.
+
+# The AND of a and b, from 0 to 2^53 - 1, one hexadecimal digit of each at a
+# time through NIBBLE_AND, which costs a quarter of the rounds of a loop over
+# single bits.  The loop stops when either operand runs out of digits, so a
+# wide value against a small mask costs only the mask's digits.  Every
+# partial result is at most min(a, b), and shift is at most 52 while it is
+# used, so each product and sum is exact.
+function bits_and(a, b,   r, shift, ha, hb) {
+	r = 0
+	shift = 0
+	while (a > 0 && b > 0) {
+		ha = int(a / 16)
+		hb = int(b / 16)
+		r += POW2[shift] * NIBBLE_AND[a - 16 * ha, b - 16 * hb]
+		a = ha
+		b = hb
+		shift += 4
+	}
+	return r
+}
+
+# The OR of a and b: the bits of a, and those of b that a lacks.  The two
+# addends share no bit, so their sum is below 2^53; a + b - n would first
+# form a + b, which can pass 2^53 and round.
+function bits_or(a, b) {
+	return a + (b - bits_and(a, b))
+}
+
+# band, bor or bxor (op) of encoded values a_v and b_v.  The exclusive OR is
+# the bits only a has plus those only b has, both counted from the AND.
+function bits_logic(e, j, op, a_v, b_v,   a, b, n) {
+	a = ranged_operand(e, j, a_v, "first operand of " op, 0, INT_EXACT_MAX)
+	b = ranged_operand(e, j, b_v, "second operand of " op, 0, INT_EXACT_MAX)
+	if (op == "bor")
+		return value_encode("n", bits_or(a, b))
+	n = bits_and(a, b)
+	if (op == "band")
+		return value_encode("n", n)
+	return value_encode("n", (a - n) + (b - n))
+}
+
+# shl or shr (op) of encoded value x_v by count n_v.  shr drops the bits it
+# shifts out.  The product shl forms is exact even past 2^53, since a
+# product with a power of two never rounds, so int_exact() sees the true
+# result and refuses one that a set bit would carry out of range, 2^53
+# itself included.
+function bits_shift(e, j, op, x_v, n_v,   x, n, r) {
+	x = ranged_operand(e, j, x_v, "value of " op, 0, INT_EXACT_MAX)
+	n = ranged_operand(e, j, n_v, "count of " op, 0, SHIFT_MAX)
+	if (op == "shr")
+		return value_encode("n", int(x / POW2[n]))
+	r = x * POW2[n]
+	if (!int_exact(r))
+		fail(e, j, "integer overflow: shl(" number_text(x) ", " \
+			number_text(n) ")")
+	return value_encode("n", r)
 }
 
 # ------------------------------------------------------------- aggregates ---

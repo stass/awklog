@@ -1,0 +1,4 @@
+% A shift count runs from 0 to 53, the bits an exact integer has.
+p(54).
+q(R) :- p(N), R = shl(1, N).
+q(R)?

@@ -1,0 +1,3 @@
+% band takes two operands.
+q(R) :- R = band(255).
+q(R)?

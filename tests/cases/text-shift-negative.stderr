@@ -1,0 +1,1 @@
+text-shift-negative.dl:3:19: error: value of shr is -8, not from 0 to 9007199254740991
