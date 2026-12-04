@@ -265,12 +265,8 @@ function init(   code) {
 	cells_used = 0
 	bytes_used = 0
 	steps_used = 0
-	charge_rule = 0
-	charge_stratum = -1
-	charge_loading = 0
-	charge_decl = 0
 	charge_off = 0
-	step_rule = 0
+	limit_at_statement(0, "")
 	expr_depth = 0
 	max_stratum = 0
 	join_stop = 0
@@ -1073,31 +1069,29 @@ function step_take() {
 # checking declarations only counts what the relations hold, so a crossing
 # in either says nothing about termination; a check's crossing is located
 # at the declaration being checked.
-function limit_die(what, flag,   r, where) {
-	if (charge_decl > 0)
-		decl_limit_die(charge_decl, what, flag)
-	r = charge_rule
+function limit_die(what, flag,   where) {
+	where = limit_where
 	if (flag == "-S" && step_rule > 0)
-		r = step_rule
-	where = ""
-	if (r != 0)
-		where = statement_where(r)
-	if (charge_loading)
-		die(where, "error: " what " while loading facts; the facts " \
-			"need a larger " flag)
-	if (charge_stratum >= 0)
-		what = what " in stratum " charge_stratum
-	die(where, "error: " what "; the program may not terminate or " \
-		"needs " flag)
+		where = statement_where(step_rule)
+	die(where, "error: " what limit_tail flag)
 }
 
-# Records what the run is doing, for limit_die(): rule r (-f for fact f, 0
-# for none) and stratum s (-1 for none).  eval_rule() narrows the rule for
-# steps.
-function charge_at(r, s) {
-	charge_rule = r
-	charge_stratum = s
-	step_rule = r
+# Records what the run is doing, for limit_die(): where a crossing is
+# reported, and the rest of its message after what was crossed, which ends
+# by naming what needs the larger limit.  eval_rule() narrows the place of a
+# step crossing to its rule in step_rule, a rule id because a rule runs too
+# often to spell out its place each time.
+function limit_at(where, tail) {
+	limit_where = where
+	limit_tail = tail
+	step_rule = 0
+}
+
+# The same at statement r (-f for fact f, 0 for none) of the program being
+# evaluated; context says which part of it, such as the stratum.
+function limit_at_statement(r, context) {
+	limit_at(r != 0 ? statement_where(r) : "",
+	    context "; the program may not terminate or needs ")
 }
 
 # ---------------------------------------------------------------- parser ---
@@ -2407,19 +2401,17 @@ function decl_has_domain(d,   k) {
 # filed checks run again, reading their rows sorted into the -s order, to
 # report them.  The sort is most of a check's cost, and the run stops right
 # after a report, so the second pass charges nothing.
-function decl_point(s,   j, saved) {
-	if (s < 0)
-		charge_at(0, -1)
+function decl_point(s,   j, tail, saved) {
+	tail = " while checking declarations; the checks need a larger "
 	for (j = 1; j <= decl_due_const_n[s]; j++) {
-		charge_decl = decl_const_dom[decl_due_const[s, j]]
+		limit_at(decl_where[decl_const_dom[decl_due_const[s, j]]], tail)
 		decl_constant_check(decl_due_const[s, j])
 	}
 	decl_fail_n = 0
 	for (j = 1; j <= decl_due_n[s]; j++) {
-		charge_decl = decl_due[s, j]
+		limit_at(decl_where[decl_due[s, j]], tail)
 		decl_check(decl_due[s, j])
 	}
-	charge_decl = 0
 	if (decl_fail_n == 0)
 		return 0
 	saved = charge_off
@@ -2446,16 +2438,6 @@ function decl_check(d,   j) {
 		if (decl_mul_word[d, j] != "lone" && decl_some(d, j, 0) > 0)
 			decl_fail(d, j, "some")
 	}
-}
-
-# A limit crossed while checking declaration d, or while -E writes its
-# relation, for limit_die().
-function decl_limit_die(d, what, flag) {
-	if (decl_exporting)
-		die(decl_where[d], "error: " what " while writing the " \
-			"export; the export needs a larger " flag)
-	die(decl_where[d], "error: " what " while checking declarations; " \
-		"the checks need a larger " flag)
 }
 
 function decl_fail(d, j, part) {
@@ -2575,10 +2557,9 @@ function decl_row(p, i, sorted) {
 # is empty.  The lines go through output_add(), so they count towards -L,
 # and a run that stops writes none of them.
 function decl_export(   d, p, n, i, t, k, row) {
-	charge_at(0, -1)
-	decl_exporting = 1
 	for (d = 1; d <= decl_n; d++) {
-		charge_decl = d
+		limit_at(decl_where[d], " while writing the export; the " \
+		    "export needs a larger ")
 		if (d > 1)
 			output_add("")
 		p = decl_pred[d]
@@ -2604,8 +2585,6 @@ function decl_export(   d, p, n, i, t, k, row) {
 		}
 		sort_clear()
 	}
-	charge_decl = 0
-	decl_exporting = 0
 }
 
 # The first line of declaration d's -E block, for a relation of n rows.
@@ -2797,7 +2776,6 @@ function decl_mark(p) {
 # index() rather than split(), because BWK awk's split() on a one-character
 # separator also breaks at a newline, which a string value may hold.
 function load_facts(   f, p, n, i, key, argv) {
-	charge_loading = 1
 	for (f = 1; f <= fact_n; f++) {
 		key = fact_key[f]
 		i = index(key, SUBSEP)
@@ -2813,14 +2791,15 @@ function load_facts(   f, p, n, i, key, argv) {
 		if (opt_typed)
 			decl_typed_fact(f, p)
 		# Stale argv entries past n are never read: the key stops at n.
-		charge_at(-f, -1)
+		limit_at(statement_where(-f), " while loading facts; the facts " \
+		    "need a larger ")
 		tuple_add(p, n, argv, -f)
 		if (tuple_added)
 			stat_input_facts++
 		else
 			stat_dup_facts++
 	}
-	charge_loading = 0
+	limit_at_statement(0, "")
 }
 
 # ---------------------------------------------------------------- checks ---
@@ -3624,7 +3603,8 @@ function pred_where(p,   r, f) {
 
 function evaluate(   s) {
 	for (s = 0; s <= max_stratum; s++) {
-		charge_at(stratum_rule_count[s] > 0 ? stratum_rule[s, 1] : 0, s)
+		limit_at_statement(stratum_rule_count[s] > 0 ? \
+		    stratum_rule[s, 1] : 0, " in stratum " s)
 		if (opt_mode == "naive")
 			eval_naive(s)
 		else
@@ -4852,7 +4832,7 @@ function run_constraints(   c, violations) {
 # under both engines and every awk.  A constraint with no named variables
 # has at most one row and says only that it is violated.
 function constraint_check(r,   rows, i) {
-	charge_at(r, -1)
+	limit_at_statement(r, "")
 	query_find(r, 1)
 	if (query_ground) {
 		if (query_rows > 0)
@@ -4895,7 +4875,7 @@ function run_queries(   q) {
 	for (q = 1; q <= query_n; q++) {
 		# A blank line between blocks, so several results stay
 		# distinguishable.
-		charge_at(query_rule[q], -1)
+		limit_at_statement(query_rule[q], "")
 		if (q > 1)
 			row_print("")
 		query_run(query_rule[q])

@@ -14,9 +14,8 @@
 # for the undefined-predicate warning and finding the domains declarations
 # read for the unused-predicate warnings, which can only silence one, filing
 # the declaration checks under their check points and running them at
-# each, which can only stop the run, locating a limit crossed while they
-# run, which stops it too, writing the declared relations under -E, which
-# only prints them, and the -v statistics.
+# each, which can only stop the run, writing the declared relations under
+# -E, which only prints them, and the -v statistics.
 
 BEGIN {
 	may_call["END", "decl_resolve"] = 1
@@ -27,7 +26,6 @@ BEGIN {
 	may_call["END", "decl_point"] = 1
 	may_call["END", "decl_export"] = 1
 	may_call["evaluate", "decl_point"] = 1
-	may_call["limit_die", "decl_limit_die"] = 1
 	may_call["parse_statement", "decl_parse"] = 1
 	may_call["print_stats", "decl_stats"] = 1
 	may_call["print_stats", "decl_mark"] = 1
