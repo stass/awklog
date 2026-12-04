@@ -1,0 +1,11 @@
+% integer() reads hexadecimal and binary literals as the lexer does, with a
+% "-" directly before them or not, hexadecimal digits in either case, and
+% is_integer() agrees.  An uppercase prefix, the prefix alone, a byte that
+% is no digit of the base and a value past the exact range spell no
+% integer.
+text("0x1f"). text("-0x1F"). text("0b101"). text("0x1fffffffffffff").
+text("0X1F"). text("0x"). text("0xg"). text("0b2"). text("0x20000000000000").
+ok(T, B) :- text(T), B = is_integer(T).
+ok(T, B)?
+num(T, N) :- text(T), is_integer(T) = 1, N = integer(T).
+num(T, N)?

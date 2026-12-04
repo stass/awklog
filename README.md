@@ -199,7 +199,7 @@ no predicate, symbol or label called `not`.
 |---|---|---|
 | symbol | `parser`, `todo`, `foo_bar` | an identifier starting with a lowercase letter |
 | string | `"Rewrite parser"` | escapes `\\` `\"` `\n` `\t` `\r` and no others; a string may not span lines, nor hold a raw control byte other than tab and carriage return (see below) |
-| integer | `0`, `10`, `-42`, `0o17` | decimal digits, or `0o` and octal digits, with an optional `-` sign before them; see [Numbers](#numbers) |
+| integer | `0`, `10`, `-42`, `0o17`, `0xff`, `0b101` | decimal digits, or `0o` and octal digits, `0x` and hexadecimal digits or `0b` and binary digits, with an optional `-` sign before them; see [Numbers](#numbers) |
 
 **Control bytes.** A string literal may not hold a raw control byte: any of
 0x00 to 0x1f other than tab (0x09) and carriage return (0x0d), or DEL
@@ -275,14 +275,14 @@ setting(K, V) :- line(S), I = index(S, "="), I > 0,
     K = substr(S, 1, I - 1), V = substr(S, I + 1, length(S) - I).
 next_port(M) :- setting("port", V), M = integer(V) + 1.
 rgb(C, S) :- color(C, R, G, B), S = cat(hex(R, 2), hex(G, 2), hex(B, 2)).
-group_bits(F, G) :- file(F, Mode), G = band(shr(Mode, 3), 7).
+group_bits(F, G) :- file(F, Mode), G = band(shr(Mode, 3), 0o7).
 ```
 
 The third rule splits `"port=8080"` into the strings `"port"` and
 `"8080"`, the fourth reads `"8080"` as the integer `8080` and gives
 `8081`, the fifth spells `color(tan, 210, 180, 140)` as `"d2b48c"`, and
 the last reads the group's three permission bits out of a file mode: `4`
-from `file(notes, 420)`, mode 644 in octal.
+from `file(notes, 0o644)`.
 A result of `cat`, `upper`, `lower`, `substr`, `hex` or `oct` is always a
 string, never the symbol or integer its text spells: `cat(1, 2)` is `"12"`,
 not `12`; `symbol` and `integer` convert it.
@@ -319,15 +319,19 @@ is written (see [Semantics](#semantics)).
 
 `integer` is how a string becomes an integer that arithmetic can take. The
 string must spell an integer literal as the lexer reads one: decimal
-digits, or `0o` and octal digits, leading zeros allowed, with a `-`
-directly before them or not; no `+`, no space, no fraction or exponent, and
-no uppercase prefix. So `integer("0o755")` is `493` and
-`integer("-0o17")` is `-15`, and `is_integer("0o17")` is `1`. The value
+digits, or `0o`, `0x` or `0b` and digits of that base, leading zeros
+allowed, with a `-` directly before them or not; no `+`, no space, no
+fraction or exponent, and no uppercase prefix. So `integer("0o755")` is
+`493`, `integer("-0x1F")` is `-31` and `integer("0b101")` is `5`, and
+`is_integer("0xff")` is `1`, while `is_integer("0XFF")` is `0`. A string
+that spells a literal in another base is an integer's spelling like any
+other, so a rule that lists malformed input with `is_integer(S) = 0` does
+not list `"0x10"`. The value
 must lie within ±(2⁵³ − 1), the range of every integer (see
 [Numbers](#numbers)), and an integer argument is its own value. Any other
 value fails the run where the call is written: `value of integer is the
 string "12a", not the spelling of an integer`, `value of integer is the
-string "0o18", not the spelling of an integer`, `value of integer is the
+string "0xg", not the spelling of an integer`, `value of integer is the
 string "9007199254740992", outside the exact integer range`, `value of
 integer is the string "0o400000000000000000", outside the exact integer
 range`, `value of integer is the symbol port`. `is_integer` asks the same
@@ -369,7 +373,11 @@ set bit would leave the range, `integer overflow: shl(1, 53)`, so
 There is no bitwise NOT: an integer has no word width for it to complement
 within, and the negative numbers it would give are no operands. Flip the
 low `W` bits with `bxor(A, shl(1, W) - 1)` for `W` up to 52, or all 53 with
-`bxor(A, 9007199254740991)`.
+`bxor(A, 0x1fffffffffffff)`. Masks and flag words read most plainly in
+hexadecimal, binary or octal (see [Numbers](#numbers)), though a result is
+written in decimal: `band(0xff0f, 0x0ff0)` is `0x0f00`, 3840,
+`bxor(0b1100, 0b1010)` is `0b0110`, 6, `band(0o644, 0o222)` is 128, and
+`hex(shl(0x1, 52), 1)` is `"10000000000000"`.
 
 The function names are not reserved. A literal that begins with one and
 `(` is a call only when a comparator or an operator follows the closing
@@ -822,18 +830,27 @@ are one value; it selects no base, so `017` is 17. `/` and `mod` are
 computed with `int()`, which truncates, and never with an awk's `%`; a
 computed zero is always `0`, never `-0`, and so is the literal `-0`.
 
-An integer literal may also be written in octal, after the prefix `0o`:
-`0o755` is 493, in a fact, a rule, a query, `-q` or a `#decl` interval
-(`mode: 0..0o7777`). It is the same integer however it is spelled, so
-`p(0o17)` and `p(15)` are one fact, and output writes it in decimal; `hex`
-and `oct` spell a value in another base. The prefix is lowercase only, a
-sign joins it as it joins decimal digits (`-0o17` is -15), and the range
-error quotes the literal as written: `integer 0o400000000000000000 is
-outside the exact range ...`. A prefixed literal runs to the end of its
-word, and every byte after the prefix must be an octal digit, so a stray
-byte is reported where it stands: `'8' is not an octal digit`, and
-`expected an octal digit after '0o'` for the prefix alone. So `0o17mod 2`
-is an error where `15mod 2` is legal; a space before `mod` avoids it.
+An integer literal may also be written in octal after the prefix `0o`, in
+hexadecimal after `0x`, or in binary after `0b`: `0o755` is 493, `0xff` is
+255 and `0b101` is 5, in a fact, a rule, a query, `-q` or a `#decl`
+interval (`mode: 0..0o7777`, `byte: 0..0xff`). Hexadecimal digits may be
+upper or lower case, mixed freely (`0xAbC` is 2748), and there is no
+exponent, so `0x1e3` is 483. It is the same integer however it is spelled,
+so `p(0x1f)`, `p(0o37)`, `p(0b11111)` and `p(31)` are one fact, and output
+writes it in decimal; `hex` and `oct` spell a value in another base. The
+largest literals are `0x1fffffffffffff`, `0o377777777777777777` and `0b`
+followed by 53 ones. The prefix is lowercase only, and an uppercase one is
+reported at its `0`: `integer prefix '0X' must be lowercase: '0x'`. A sign
+joins a prefixed literal as it joins decimal digits (`-0x10` is -16), and
+the range error quotes the literal as written: `integer 0x20000000000000
+is outside the exact range ...`. A prefixed literal runs to the end of its
+word, and every byte after the prefix must be a digit of its base, so a
+stray byte is reported where it stands: `'8' is not an octal digit`, `'g'
+is not a hexadecimal digit`, `'2' is not a binary digit`, and `'_' is not
+a hexadecimal digit` for `0xffff_0000`, since there is no digit
+separator; the prefix alone is `expected a hexadecimal digit after '0x'`.
+So `0x1fmod 2` is an error where `31mod 2` is legal; a space before `mod`
+avoids it. An operator or `..` ends the word, so `0xe+1` is 15.
 
 Larger numbers, such as 64-bit identifiers, hashes and timestamps in
 nanoseconds, are written as strings or symbols. Equality on those is exact,

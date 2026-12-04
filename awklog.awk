@@ -235,10 +235,21 @@ function init(   code, n, x, y) {
 	# RADIX_BASE maps the prefix to the base, RADIX_NAME the base to the
 	# word a diagnostic calls its digits, and a digit's value is its
 	# position in RADIX_DIGITS less one, so the same string spells hex and
-	# oct results.
+	# oct results.  A literal may also write a hexadecimal digit in
+	# uppercase, found in HEX_UPPER at its value less nine.  RADIX_UPPER
+	# maps a prefix written in uppercase, which is refused, to the
+	# lowercase one its diagnostic names.
+	RADIX_BASE["0b"] = 2
 	RADIX_BASE["0o"] = 8
+	RADIX_BASE["0x"] = 16
+	RADIX_NAME[2] = "a binary"
 	RADIX_NAME[8] = "an octal"
+	RADIX_NAME[16] = "a hexadecimal"
 	RADIX_DIGITS = "0123456789abcdef"
+	HEX_UPPER = "ABCDEF"
+	RADIX_UPPER["0B"] = "0b"
+	RADIX_UPPER["0O"] = "0o"
+	RADIX_UPPER["0X"] = "0x"
 	# A shift moves bits by up to the 53 an exact integer has, so shr can
 	# clear all of them.  POW2[n] is 2^n, built by doubling so that no
 	# awk's ^ is involved; POW2[53] is one past INT_EXACT_MAX and is only
@@ -748,6 +759,13 @@ function lex_scan(   line, c, span, two) {
 		two = substr(line, lex_col, 2)
 		if (two in RADIX_BASE)
 			return lex_radix(line, two)
+		# Read on as decimal, "0X1F" would fail at the word "X1F" with
+		# whatever the parser expected there.  No program is lost by
+		# refusing it: of all words only mod may directly follow an
+		# integer, and no prefix letter begins it.
+		if (two in RADIX_UPPER)
+			lex_error(lex_i, lex_col, "integer prefix '" two \
+				"' must be lowercase: '" RADIX_UPPER[two] "'")
 		span = lex_span(line, lex_col, DIGITS)
 		pk_text = substr(line, lex_col, span)
 		lex_col += span
@@ -862,7 +880,7 @@ function word_kind(w,   c) {
 # step is tested before it is taken: while x <= top, x * base + d stays below
 # 2^53 and is exact, and once x > top the value is 2^53 or more whatever
 # follows, so no value is rounded before it is judged.
-function radix_value(w,   base, top, n, k, d, x) {
+function radix_value(w,   base, top, n, k, c, d, x) {
 	base = RADIX_BASE[substr(w, 1, 2)]
 	top = int(INT_EXACT_MAX / base)
 	n = byte_count(w)
@@ -872,7 +890,13 @@ function radix_value(w,   base, top, n, k, d, x) {
 	}
 	x = 0
 	for (k = 3; k <= n; k++) {
-		d = index(RADIX_DIGITS, substr(w, k, 1)) - 1
+		c = substr(w, k, 1)
+		d = index(RADIX_DIGITS, c) - 1
+		# Not tolower(): what it maps depends on the locale, which
+		# case_map_ascii() probes only for a program that calls upper
+		# or lower.
+		if (d < 0 && index(HEX_UPPER, c) > 0)
+			d = index(HEX_UPPER, c) + 9
 		if (d < 0 || d >= base) {
 			radix_at = k
 			return -1

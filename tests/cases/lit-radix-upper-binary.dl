@@ -1,0 +1,4 @@
+% An uppercase binary prefix is refused at its "0" in a query too, naming
+% the lowercase spelling.
+p(5).
+p(0B101)?

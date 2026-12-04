@@ -1,0 +1,11 @@
+% Masks and flag words read naturally in hexadecimal and binary, and the
+% bit operations take them as any other integer.
+w(1). w(2).
+m(1, X) :- w(1), X = band(0xff0f, 0x0ff0).
+m(2, X) :- w(1), X = bxor(0b1100, 0b1010).
+m(3, X) :- w(1), X = band(0o644, 0o222).
+m(4, X) :- w(1), X = hex(shl(0x1, 52), 1).
+m(5, X) :- w(1), X = band(shr(0xabcd, 8), 0xff).
+m(N, X)?
+same :- band(0xff0f, 0x0ff0) = 0x0f00, bxor(0b1100, 0b1010) = 0b0110.
+same?

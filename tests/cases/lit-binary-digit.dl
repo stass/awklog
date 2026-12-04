@@ -1,0 +1,3 @@
+% A byte that is no binary digit is reported where it stands, though it is
+% a decimal digit.
+p(0b1012).

@@ -35,6 +35,8 @@
 #	- bit operations: comparisons with a call of band, bor, bxor, shl
 #	  or shr on one side, over bound variables and constants from 0 to
 #	  2^53 - 1, with shift counts from 0 to 54;
+#	- integer constants that are not negative, now and then spelled in
+#	  binary, octal or hexadecimal, which changes no value;
 #	- text functions: comparisons with a call of one of them on one
 #	  side, over bound variables and constants of any type; substr
 #	  takes small integer constants, so no call fails;
@@ -123,9 +125,10 @@ BEGIN {
 
 	printf "%% gen seed=%d numeric=%d facts=%d rules=%d recursive=%d " \
 		"negations=%d comparisons=%d arithmetic=%d bits=%d text=%d " \
-		"aggregates=%d\n", seed, numeric, stat_facts, stat_rules,
-		stat_recursive, stat_negations, stat_comparisons,
-		stat_arithmetic, stat_bits, stat_text, stat_aggregates
+		"aggregates=%d radix=%d\n", seed, numeric, stat_facts,
+		stat_rules, stat_recursive, stat_negations, stat_comparisons,
+		stat_arithmetic, stat_bits, stat_text, stat_aggregates,
+		stat_radix
 	for (i = 1; i <= out_n; i++)
 		print out[i]
 }
@@ -151,7 +154,33 @@ function pred_new(name, arity, level) {
 }
 
 function const_pick() {
-	return dom[1 + rnd(ndom)]
+	return radix_spell(dom[1 + rnd(ndom)])
+}
+
+# Now and then an integer that is not negative is respelled after a base
+# prefix, so that the program means the same with or without it.  The digits
+# come from the generator's own loop, never from an awk's conversion, and a
+# hexadecimal digit is upper or lower case at random, a leading zero now and
+# then.  Anything else is returned as it is.
+function radix_spell(v,   base, prefix, digits, d) {
+	if (v !~ /^[0-9]+$/ || rnd(4) != 0)
+		return v
+	base = rnd(3)
+	prefix = base == 0 ? "0b" : base == 1 ? "0o" : "0x"
+	base = base == 0 ? 2 : base == 1 ? 8 : 16
+	digits = ""
+	do {
+		d = v % base
+		v = int(v / base)
+		if (d > 9 && rnd(2) == 0)
+			digits = substr("ABCDEF", d - 9, 1) digits
+		else
+			digits = substr("0123456789abcdef", d + 1, 1) digits
+	} while (v > 0)
+	if (rnd(5) == 0)
+		digits = "0" digits
+	stat_radix++
+	return prefix digits
 }
 
 function emit(line) {
@@ -245,7 +274,7 @@ function bits_operand(   c) {
 		return bound[1 + rnd(nbound)]
 	split("0 1 255 65535 4294967296 4503599627370496 9007199254740991",
 		c, " ")
-	return c[1 + rnd(7)]
+	return radix_spell(c[1 + rnd(7)])
 }
 
 # A call of one of the five bit operations.  A shift count is a bound

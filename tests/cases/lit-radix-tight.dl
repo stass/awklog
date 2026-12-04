@@ -1,0 +1,14 @@
+% A prefixed literal ends where its word ends, so an operator, "..", a
+% statement end or a ")" may follow it directly: 0x1f-1 is 30, and 0xe+1 is
+% 15 although "e" is a hexadecimal digit, since "+" is no word byte.
+#decl byte(n: 0x0..0xff).
+byte(0xff). byte(0b0).
+byte(X)?
+p(0b1).
+p(X)?
+r(X) :- p(Y), X = 0x1f-1.
+r(X)?
+s(X) :- p(Y), X = 0xe+1.
+s(X)?
+t(X) :- p(Y), X = 0b10*0x10/0o2.
+t(X)?

@@ -1,0 +1,2 @@
+% A byte that is no hexadecimal digit is reported where it stands.
+p(0x1fg).

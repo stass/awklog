@@ -1,0 +1,17 @@
+% An integer literal may be written in hexadecimal after 0x or in binary
+% after 0b.  Hexadecimal digits take either case, mixed freely, and there is
+% no exponent, so 0x1e3 is 483.  Leading zeros after the prefix do not
+% matter, a sign joins the literal as it joins decimal digits, and the
+% largest literal in each base is 2^53 - 1.  However it is spelled, an
+% integer is one value, and output writes it in decimal.
+p(0x1f). p(0xAbC). p(0x001f). p(0x1e3). p(0xff). p(0xFF).
+p(0b101). p(0b0). p(-0x10). p(-0b11).
+p(0x1fffffffffffff). p(0x1FFFFFFFFFFFFF).
+p(0b11111111111111111111111111111111111111111111111111111).
+p(0o377777777777777777).
+p(X)?
+% One value however it is spelled: four facts make one row.
+q(0x1f). q(0o37). q(0b11111). q(31).
+q(X)?
+same :- 0xAbC = 2748, 0b11111 = 0x1F, 0xf = 0o17.
+same?

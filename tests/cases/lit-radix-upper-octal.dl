@@ -1,0 +1,3 @@
+% An uppercase octal prefix is refused at its "0", naming the lowercase
+% spelling, rather than as the word "O17" after it.
+p(X) :- X = 0O17 + 1.

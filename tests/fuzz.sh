@@ -64,7 +64,7 @@ empty=0
 failing=0
 nawks=0
 # Totals of the generator's own summary line, to show what the run covered.
-tally="facts=0 rules=0 recursive=0 negations=0 comparisons=0 arithmetic=0 bits=0 text=0 aggregates=0 numeric=0"
+tally="facts=0 rules=0 recursive=0 negations=0 comparisons=0 arithmetic=0 bits=0 text=0 aggregates=0 radix=0 numeric=0"
 
 # The evaluation failures a generated program may meet: arithmetic and the
 # bit operations on a bad operand or a result out of range.

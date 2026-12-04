@@ -1,0 +1,4 @@
+% An uppercase prefix is no spelling of an integer in a string either.
+p("0X1F").
+q(N) :- p(T), N = integer(T).
+q(N)?

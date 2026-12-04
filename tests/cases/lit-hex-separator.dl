@@ -1,0 +1,3 @@
+% There is no digit separator: "_" is a word byte, so the literal runs on
+% through it, and it is reported as a byte that is no digit.
+p(0xffff_0000).

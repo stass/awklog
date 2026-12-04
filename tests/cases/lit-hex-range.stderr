@@ -1,0 +1,1 @@
+lit-hex-range.dl:3:3: error: integer 0x20000000000000 is outside the exact range -9007199254740991..9007199254740991; write it as a string

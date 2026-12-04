@@ -1,0 +1,3 @@
+% A hexadecimal literal is held to the exact range: 2^53 is refused, and the
+% diagnostic quotes the literal as written.
+n(0x20000000000000).

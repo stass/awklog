@@ -1,10 +1,11 @@
 % is_integer(V) is 1 when integer(V) accepts V and 0 otherwise; it never
 % fails.  A sign must be "-" and joined to the digits; no space, no "+", no
-% fraction or exponent, and the value must lie within the exact range.
+% fraction or exponent, a base prefix only in lowercase and followed by digits
+% of its base, and the value must lie within the exact range.
 v("12"). v("-12"). v("007"). v("9007199254740991"). v("-9007199254740991").
 v(12). v(-9007199254740991).
 v(""). v("-"). v("+5"). v("- 5"). v(" 5"). v("5 "). v("12a"). v("1.5").
-v("1e3"). v("0x10"). v("--5"). v("9007199254740992").
+v("1e3"). v("0x10"). v("0X10"). v("0b2"). v("--5"). v("9007199254740992").
 v("-9007199254740992"). v(abc). v("abc").
 r(V, B) :- v(V), B = is_integer(V).
 r(V, B)?

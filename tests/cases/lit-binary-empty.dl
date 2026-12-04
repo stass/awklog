@@ -1,0 +1,3 @@
+% The prefix alone at the end of a line is no literal either.
+p(X) :- X = 0b
+    .

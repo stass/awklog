@@ -1,0 +1,3 @@
+% A binary literal is held to the exact range: a 1 and 53 zeros is 2^53,
+% refused with its sign as written.
+n(-0b100000000000000000000000000000000000000000000000000000).

@@ -1,0 +1,1 @@
+lit-radix-upper-binary.dl:4:3: syntax error: integer prefix '0B' must be lowercase: '0b'
